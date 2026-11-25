@@ -32,7 +32,7 @@ const KEY_DROPPED: &str = "telegram.dropped_count";
 #[derive(Debug, thiserror::Error)]
 pub enum TgError {
     #[error(
-        "Telegram rejected the bot token (HTTP 401). Check TELEGRAM_BOT_TOKEN, then restart the daemon."
+        "Telegram rejected the bot token (HTTP 401). Check HYPERWAVE_TELEGRAM_TOKEN, then restart the daemon."
     )]
     Unauthorized,
     #[error(
@@ -177,7 +177,7 @@ impl TelegramProvider {
         f(&mut self.status.lock().unwrap_or_else(|e| e.into_inner()));
     }
 
-    /// The linked owner chat: `TELEGRAM_CHAT_ID`, else the chat linked with `/start`.
+    /// The linked owner chat: `HYPERWAVE_TELEGRAM_CHAT_ID`, else the chat linked with `/start`.
     pub fn linked_chat(&self) -> Option<i64> {
         self.env_chat_id.or_else(|| {
             self.store
@@ -490,7 +490,7 @@ impl Provider for TelegramProvider {
     async fn reset_link(&self) -> Result<(), ProviderError> {
         if self.env_chat_id.is_some() {
             return Err(ProviderError::Invalid(
-                "TELEGRAM_CHAT_ID is set, so the owner chat is fixed. Unset it and restart the daemon to link with /start.".into(),
+                "HYPERWAVE_TELEGRAM_CHAT_ID is set, so the owner chat is fixed. Unset it and restart the daemon to link with /start.".into(),
             ));
         }
         self.store.delete_state(KEY_CHAT_ID)?;

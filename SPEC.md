@@ -82,7 +82,7 @@ pub trait Provider: Send + Sync {
 }
 ```
 
-- A provider is enabled when its required environment variables are present (Telegram: `TELEGRAM_BOT_TOKEN`). The
+- A provider is enabled when its required environment variables are present (Telegram: `HYPERWAVE_TELEGRAM_TOKEN`). The
   daemon refuses to start with no provider enabled.
 - `InboundSink::store(external_id, text, sent_at)` writes the message with the provider id and returns once it is
   committed. Providers advance their resume position (for example the Telegram offset) only after that.
@@ -94,7 +94,7 @@ pub trait Provider: Send + Sync {
 ### Telegram provider (version 1)
 
 - Long-polls `getUpdates` with `timeout=50`, `allowed_updates=["message"]`.
-- **Linking.** When `TELEGRAM_CHAT_ID` is missing, the first chat that sends `/start` is linked and saved as
+- **Linking.** When `HYPERWAVE_TELEGRAM_CHAT_ID` is missing, the first chat that sends `/start` is linked and saved as
   `telegram.chat_id`. The bot answers "Linked. I will read and answer messages from this chat only." `/start` after
   linking is ignored. Other `/commands` are stored as ordinary messages. Relinking needs
   `hyperwave link telegram --reset` run locally.
@@ -183,9 +183,9 @@ Everything comes from environment variables; nothing secret is written to disk.
 | `HYPERWAVE_HOME` | no | Data folder (store, logs, local API key). Default `%LOCALAPPDATA%\hyperwave` on Windows, `~/.local/share/hyperwave` on Linux, `~/Library/Application Support/hyperwave` on macOS. |
 | `HYPERWAVE_LOG` | no | Log level (`info` by default). |
 | `HYPERWAVE_NO_UPDATE_CHECK` | no | Set to turn off the daily update notice. |
-| `TELEGRAM_BOT_TOKEN` | for Telegram | The bot token from @BotFather. Enables the Telegram provider. On Windows set it with `setx`; on Linux and macOS put it in `~/.config/hyperwave/env` (mode 600), which the logon service reads. |
-| `TELEGRAM_CHAT_ID` | no | The owner chat id. When missing, the first chat that sends `/start` is linked. |
-| `TELEGRAM_API_BASE` | no | Bot API base URL, for tests. |
+| `HYPERWAVE_TELEGRAM_TOKEN` | for Telegram | The bot token from @BotFather. Enables the Telegram provider. On Windows set it with `setx`; on Linux and macOS put it in `~/.config/hyperwave/env` (mode 600), which the logon service reads. |
+| `HYPERWAVE_TELEGRAM_CHAT_ID` | no | The owner chat id. When missing, the first chat that sends `/start` is linked. |
+| `HYPERWAVE_TELEGRAM_API_BASE` | no | Bot API base URL, for tests. |
 
 `--home` and `--port` override `HYPERWAVE_HOME` and `HYPERWAVE_PORT` on every command.
 
@@ -374,8 +374,8 @@ Other clients use `wait` or poll `read`; `docs/clients.md` shows their MCP confi
 ## Owner setup (docs/setup.md and docs/providers/telegram.md)
 
 1. In Telegram, message @BotFather, send `/newbot`, choose a name and a username.
-2. Windows: `setx TELEGRAM_BOT_TOKEN "<token>"`, then open a new terminal. Linux and macOS: put
-   `TELEGRAM_BOT_TOKEN=<token>` in `~/.config/hyperwave/env` (mode 600). The token is typed by the owner, never
+2. Windows: `setx HYPERWAVE_TELEGRAM_TOKEN "<token>"`, then open a new terminal. Linux and macOS: put
+   `HYPERWAVE_TELEGRAM_TOKEN=<token>` in `~/.config/hyperwave/env` (mode 600). The token is typed by the owner, never
    pasted into a chat with an assistant.
 3. Install with the one-line installer (or `cargo install --path .` from the repo), then `hyperwave service install`
    and `hyperwave status`.
@@ -386,7 +386,7 @@ Other clients use `wait` or poll `read`; `docs/clients.md` shows their MCP confi
 
 - Only one daemon per data folder: a lock file plus `daemon.pid`; a second daemon prints a clear message and exits 0
   (so a service manager does not restart it in a loop).
-- With no provider configured, the daemon exits with an error that explains how to set `TELEGRAM_BOT_TOKEN`.
+- With no provider configured, the daemon exits with an error that explains how to set `HYPERWAVE_TELEGRAM_TOKEN`.
 - A provider that stops with a fatal error (for example a bad Telegram token) is reported in `status`; the daemon and
   the other providers keep running.
 - Log file `HYPERWAVE_HOME/hyperwave.log` (the stdio proxy writes `stdio.log`, the hook `hook.log`), rotated at
@@ -411,7 +411,7 @@ Core (fake provider):
 - The stdio proxy starts the daemon when it is not running.
 
 Telegram provider (wiremock):
-- Linking: the first `/start` links and answers; later `/start` from another chat is dropped; `TELEGRAM_CHAT_ID`
+- Linking: the first `/start` links and answers; later `/start` from another chat is dropped; `HYPERWAVE_TELEGRAM_CHAT_ID`
   overrides linking.
 - Other chats are never stored or returned.
 - The offset is committed only after storing; a simulated crash between fetch and store replays the batch with no

@@ -25,9 +25,9 @@ impl Env {
         c.env("HYPERWAVE_HOME", self.home.path())
             .env("HYPERWAVE_PORT", self.port.to_string())
             .env("HYPERWAVE_NO_UPDATE_CHECK", "1")
-            .env("TELEGRAM_BOT_TOKEN", TOKEN)
-            .env("TELEGRAM_CHAT_ID", OWNER.to_string())
-            .env("TELEGRAM_API_BASE", &self.api)
+            .env("HYPERWAVE_TELEGRAM_TOKEN", TOKEN)
+            .env("HYPERWAVE_TELEGRAM_CHAT_ID", OWNER.to_string())
+            .env("HYPERWAVE_TELEGRAM_API_BASE", &self.api)
             .env_remove("HYPERWAVE_LOG");
         c
     }
@@ -237,11 +237,11 @@ fn daemon_without_provider_explains_setup() {
     let out = Command::new(env!("CARGO_BIN_EXE_hyperwave"))
         .env("HYPERWAVE_HOME", home.path())
         .env("HYPERWAVE_PORT", free_port().to_string())
-        .env_remove("TELEGRAM_BOT_TOKEN")
+        .env_remove("HYPERWAVE_TELEGRAM_TOKEN")
         .args(["daemon"])
         .stdin(Stdio::null())
         .output()
         .unwrap();
     assert!(!out.status.success());
-    assert!(String::from_utf8_lossy(&out.stderr).contains("TELEGRAM_BOT_TOKEN"));
+    assert!(String::from_utf8_lossy(&out.stderr).contains("HYPERWAVE_TELEGRAM_TOKEN"));
 }

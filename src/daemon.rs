@@ -31,6 +31,41 @@ pub fn providers_from_env(store: &Store) -> Result<Vec<Arc<dyn Provider>>> {
     Ok(providers)
 }
 
+/// True when the environment enables at least one provider (what the daemon would start with).
+pub fn any_provider_configured() -> Result<bool> {
+    Ok(TelegramConfig::from_env()?.is_some())
+}
+
+/// Why the daemon cannot start without a provider, and how to fix it.
+pub fn no_provider_message() -> String {
+    let mut msg = "no provider is enabled: HYPERWAVE_TELEGRAM_TOKEN is not set.".to_string();
+    #[cfg(windows)]
+    {
+        let in_user_env = std::process::Command::new("reg")
+            .args(["query", r"HKCU\Environment", "/v", "HYPERWAVE_TELEGRAM_TOKEN"])
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .status()
+            .is_ok_and(|s| s.success());
+        if in_user_env {
+            msg.push_str(
+                " It is saved in your user environment but this terminal started before that: \
+                 open a new terminal and try again.",
+            );
+            return msg;
+        }
+        msg.push_str(
+            " Set it with  setx HYPERWAVE_TELEGRAM_TOKEN \"<token from @BotFather>\"  and open a new terminal.",
+        );
+    }
+    #[cfg(not(windows))]
+    msg.push_str(
+        " Export it in your shell profile and put HYPERWAVE_TELEGRAM_TOKEN=<token> in ~/.config/hyperwave/env.",
+    );
+    msg.push_str(" Run `hyperwave setup` for all the steps.");
+    msg
+}
+
 /// Runs the daemon until Ctrl+C or `POST /api/shutdown`.
 pub async fn run(paths: &Paths, log_to_stderr: bool) -> Result<Outcome> {
     fs::create_dir_all(&paths.home)
@@ -62,9 +97,7 @@ pub async fn run(paths: &Paths, log_to_stderr: bool) -> Result<Outcome> {
     drop(pid_file);
 
     if router.provider_ids().is_empty() {
-        bail!(
-            "no provider is enabled. Set TELEGRAM_BOT_TOKEN to your bot token (run `hyperwave setup` for the steps), open a new terminal, and start the daemon again."
-        );
+        bail!("{}", no_provider_message());
     }
 
     let api_key = load_or_create_api_key(&paths.home)?;

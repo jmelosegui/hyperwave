@@ -136,23 +136,49 @@ pub async fn ensure_daemon(paths: &Paths) -> Result<DaemonClient> {
     {
         return Ok(client);
     }
-    spawn_detached(paths)?;
-    wait_until_running(paths, START_TIMEOUT).await
+    let child = start_daemon(paths)?;
+    wait_for_start(paths, child).await
 }
 
-/// Polls until the daemon answers or `timeout` passes.
-pub async fn wait_until_running(paths: &Paths, timeout: Duration) -> Result<DaemonClient> {
-    let deadline = tokio::time::Instant::now() + timeout;
+/// Starts a detached daemon, failing at once when it could not run anyway (no provider set up):
+/// the detached process has no console to say so.
+pub fn start_daemon(paths: &Paths) -> Result<std::process::Child> {
+    if !crate::daemon::any_provider_configured()? {
+        bail!(
+            "cannot start the hyperwave daemon: {}",
+            crate::daemon::no_provider_message()
+        );
+    }
+    spawn_detached(paths)
+}
+
+/// Waits for a daemon started with [`start_daemon`]; fails early, with the reason from the log,
+/// when it exits with an error.
+pub async fn wait_for_start(paths: &Paths, mut child: std::process::Child) -> Result<DaemonClient> {
+    let deadline = tokio::time::Instant::now() + START_TIMEOUT;
     loop {
         if let Ok(client) = DaemonClient::new(paths)
             && client.is_running().await
         {
             return Ok(client);
         }
+        // Exit code 0 means another daemon won the race to start: keep waiting for it.
+        if let Ok(Some(status)) = child.try_wait()
+            && !status.success()
+        {
+            let reason = last_log_error(paths)
+                .map(|e| format!(": {e}"))
+                .unwrap_or_default();
+            bail!(
+                "the hyperwave daemon stopped right after starting{reason}\n\
+                 Run `hyperwave daemon` in a terminal for details, or see {}",
+                paths.home.join("hyperwave.log").display()
+            );
+        }
         if tokio::time::Instant::now() >= deadline {
             bail!(
-                "the hyperwave daemon did not start within {} s. Run `hyperwave daemon` in a terminal to see why (for example TELEGRAM_BOT_TOKEN is not set), or check {}",
-                timeout.as_secs(),
+                "the hyperwave daemon did not start within {} s. Run `hyperwave daemon` in a terminal to see why, or check {}",
+                START_TIMEOUT.as_secs(),
                 paths.home.join("hyperwave.log").display()
             );
         }
@@ -160,8 +186,21 @@ pub async fn wait_until_running(paths: &Paths, timeout: Duration) -> Result<Daem
     }
 }
 
+/// The message of the newest ERROR line in the daemon log, if any.
+fn last_log_error(paths: &Paths) -> Option<String> {
+    let text = std::fs::read_to_string(paths.home.join("hyperwave.log")).ok()?;
+    let line = text.lines().rev().find(|l| l.contains("ERROR"))?;
+    let msg = line.split_once("ERROR").map_or(line, |(_, m)| m);
+    let msg = msg.trim_start_matches([' ', ':']);
+    let msg = msg
+        .split_once(": ")
+        .filter(|(target, _)| target.contains("::"))
+        .map_or(msg, |(_, m)| m);
+    Some(msg.trim().to_string())
+}
+
 /// Starts `hyperwave daemon` in the background, detached from this process and its console.
-pub fn spawn_detached(paths: &Paths) -> Result<()> {
+pub fn spawn_detached(paths: &Paths) -> Result<std::process::Child> {
     let exe = std::env::current_exe().context("finding the hyperwave executable")?;
     let make = || {
         let mut cmd = std::process::Command::new(&exe);
@@ -185,17 +224,16 @@ pub fn spawn_detached(paths: &Paths) -> Result<()> {
         let base = DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP | CREATE_NO_WINDOW;
         // Break away from the parent's job (for example an MCP client that kills its children on
         // exit) when allowed; otherwise start inside it.
-        if make()
+        if let Ok(child) = make()
             .creation_flags(base | CREATE_BREAKAWAY_FROM_JOB)
             .spawn()
-            .is_ok()
         {
-            return Ok(());
+            return Ok(child);
         }
         make()
             .creation_flags(base)
             .spawn()
-            .context("starting the hyperwave daemon")?;
+            .context("starting the hyperwave daemon")
     }
     #[cfg(unix)]
     {
@@ -203,11 +241,10 @@ pub fn spawn_detached(paths: &Paths) -> Result<()> {
         make()
             .process_group(0)
             .spawn()
-            .context("starting the hyperwave daemon")?;
+            .context("starting the hyperwave daemon")
     }
     #[cfg(not(any(windows, unix)))]
     {
-        make().spawn().context("starting the hyperwave daemon")?;
+        make().spawn().context("starting the hyperwave daemon")
     }
-    Ok(())
 }

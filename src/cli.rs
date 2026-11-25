@@ -14,7 +14,7 @@ use serde_json::{Value, json};
 
 use crate::{
     agents,
-    client::{CallError, DaemonClient, ensure_daemon, spawn_detached, wait_until_running},
+    client::{CallError, DaemonClient, ensure_daemon, spawn_detached},
     config::{Paths, sanitize_client},
     daemon,
     redact::redact,
@@ -35,7 +35,7 @@ over MCP (`hyperwave stdio`, or HTTP on 127.0.0.1), and you can use the commands
 
 const AFTER_HELP: &str = "\
 Getting started:
-  1. Create a bot with @BotFather and set TELEGRAM_BOT_TOKEN   (hyperwave setup shows the steps)
+  1. Create a bot with @BotFather and set HYPERWAVE_TELEGRAM_TOKEN   (hyperwave setup shows the steps)
   2. hyperwave service install                                  start the daemon at logon
   3. Send /start to your bot to link your chat
   4. hyperwave setup claude    (or: hyperwave setup copilot)     add hyperwave to your agent
@@ -48,8 +48,8 @@ Examples:
   hyperwave update                  install the newest release
 
 Environment:
-  TELEGRAM_BOT_TOKEN    Telegram bot token (enables the Telegram provider)
-  TELEGRAM_CHAT_ID      optional: pin the owner's chat instead of linking with /start
+  HYPERWAVE_TELEGRAM_TOKEN    Telegram bot token (enables the Telegram provider)
+  HYPERWAVE_TELEGRAM_CHAT_ID      optional: pin the owner's chat instead of linking with /start
   HYPERWAVE_HOME        data folder (database, logs, API key)
   HYPERWAVE_PORT        daemon port on 127.0.0.1 (default 8765)
   HYPERWAVE_LOG         log level: error, warn, info (default), debug, trace
@@ -545,8 +545,14 @@ async fn dispatch(command: Commands, paths: &Paths) -> Result<u8> {
                 spawn_detached(paths)?;
                 return Ok(0);
             }
-            match daemon::run(paths, true).await? {
-                daemon::Outcome::Stopped | daemon::Outcome::AlreadyRunning => Ok(0),
+            match daemon::run(paths, true).await {
+                Ok(daemon::Outcome::Stopped | daemon::Outcome::AlreadyRunning) => Ok(0),
+                Err(e) => {
+                    // Logging is set up by then for most failures; a detached daemon has no
+                    // console, so the log file is the only place the reason shows up.
+                    tracing::error!("{}", redact(&format!("{e:#}")));
+                    Err(e)
+                }
             }
         }
         Commands::Service(cmd) => service_cmd(paths, cmd).await,
@@ -797,7 +803,7 @@ async fn service_cmd(paths: &Paths, cmd: ServiceCommand) -> Result<u8> {
             #[cfg(unix)]
             if !service::unix_env_file().exists() {
                 println!(
-                    "Services do not see your shell's variables: put TELEGRAM_BOT_TOKEN=... in {} (chmod 600).",
+                    "Services do not see your shell's variables: put HYPERWAVE_TELEGRAM_TOKEN=... in {} (chmod 600).",
                     service::unix_env_file().display()
                 );
             }
@@ -840,8 +846,8 @@ async fn start(paths: &Paths) -> Result<u8> {
         println!("The daemon is already running.");
         return Ok(0);
     }
-    spawn_detached(paths)?;
-    wait_until_running(paths, crate::client::START_TIMEOUT).await?;
+    let child = crate::client::start_daemon(paths)?;
+    crate::client::wait_for_start(paths, child).await?;
     println!("The daemon is running on 127.0.0.1:{}.", paths.port);
     Ok(0)
 }
@@ -911,10 +917,10 @@ fn setup_agent(paths: &Paths, cmd: SetupAgent) -> Result<u8> {
 
 fn setup_help() -> String {
     let env_hint = if cfg!(windows) {
-        "     setx TELEGRAM_BOT_TOKEN \"123456:ABC...\"     (then open a new terminal)"
+        "     setx HYPERWAVE_TELEGRAM_TOKEN \"123456:ABC...\"     (then open a new terminal)"
     } else {
-        "     mkdir -p ~/.config/hyperwave && echo 'TELEGRAM_BOT_TOKEN=123456:ABC...' > ~/.config/hyperwave/env\n     \
-         chmod 600 ~/.config/hyperwave/env && export TELEGRAM_BOT_TOKEN=123456:ABC..."
+        "     mkdir -p ~/.config/hyperwave && echo 'HYPERWAVE_TELEGRAM_TOKEN=123456:ABC...' > ~/.config/hyperwave/env\n     \
+         chmod 600 ~/.config/hyperwave/env && export HYPERWAVE_TELEGRAM_TOKEN=123456:ABC..."
     };
     format!(
         "Set up Telegram:

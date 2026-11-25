@@ -1,6 +1,6 @@
 # Telegram provider
 
-Enabled when `TELEGRAM_BOT_TOKEN` is set.
+Enabled when `HYPERWAVE_TELEGRAM_TOKEN` is set.
 
 ## Create the bot
 
@@ -17,7 +17,7 @@ chat, and the bot answers "Linked. I will read and answer messages from this cha
 
 - Messages from any other chat are dropped, never stored, and counted in `hyperwave status`.
 - To link another chat: `hyperwave link telegram --reset`, then `/start` from the new chat.
-- To pin the owner chat instead, set `TELEGRAM_CHAT_ID` to your chat id; `/start` linking and `--reset` are then
+- To pin the owner chat instead, set `HYPERWAVE_TELEGRAM_CHAT_ID` to your chat id; `/start` linking and `--reset` are then
   disabled.
 
 ## Behavior

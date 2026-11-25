@@ -40,7 +40,7 @@ impl Paths {
     }
 }
 
-/// Telegram provider settings. Present only when `TELEGRAM_BOT_TOKEN` is set.
+/// Telegram provider settings. Present only when `HYPERWAVE_TELEGRAM_TOKEN` is set.
 #[derive(Clone)]
 pub struct TelegramConfig {
     pub token: String,
@@ -60,19 +60,19 @@ impl std::fmt::Debug for TelegramConfig {
 
 impl TelegramConfig {
     pub fn from_env() -> Result<Option<Self>> {
-        let token = match std::env::var("TELEGRAM_BOT_TOKEN") {
+        let token = match std::env::var("HYPERWAVE_TELEGRAM_TOKEN") {
             Ok(t) if !t.trim().is_empty() => t.trim().to_string(),
             _ => return Ok(None),
         };
-        let chat_id = match std::env::var("TELEGRAM_CHAT_ID") {
+        let chat_id = match std::env::var("HYPERWAVE_TELEGRAM_CHAT_ID") {
             Ok(v) if !v.trim().is_empty() => Some(
                 v.trim()
                     .parse::<i64>()
-                    .context("TELEGRAM_CHAT_ID must be a number")?,
+                    .context("HYPERWAVE_TELEGRAM_CHAT_ID must be a number")?,
             ),
             _ => None,
         };
-        let api_base = std::env::var("TELEGRAM_API_BASE")
+        let api_base = std::env::var("HYPERWAVE_TELEGRAM_API_BASE")
             .ok()
             .filter(|v| !v.trim().is_empty())
             .unwrap_or_else(|| DEFAULT_TELEGRAM_API.to_string());

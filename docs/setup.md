@@ -7,12 +7,12 @@ See the [README](../README.md#install). Check with `hyperwave --version`.
 ## 2. Connect a provider
 
 Only Telegram exists today: follow [providers/telegram.md](providers/telegram.md). In short, create a bot with
-@BotFather and make `TELEGRAM_BOT_TOKEN` available:
+@BotFather and make `HYPERWAVE_TELEGRAM_TOKEN` available:
 
 | OS | Where the token goes |
 | --- | --- |
-| Windows | `setx TELEGRAM_BOT_TOKEN "<token>"`, then open a new terminal. The logon entry inherits user variables. |
-| Linux, macOS | `~/.config/hyperwave/env` with `TELEGRAM_BOT_TOKEN=<token>`, `chmod 600`. The systemd unit and the LaunchAgent read this file; export the variable in your shell profile too if you run commands that start the daemon from a terminal. |
+| Windows | `setx HYPERWAVE_TELEGRAM_TOKEN "<token>"`, then open a new terminal. The logon entry inherits user variables. |
+| Linux, macOS | `~/.config/hyperwave/env` with `HYPERWAVE_TELEGRAM_TOKEN=<token>`, `chmod 600`. The systemd unit and the LaunchAgent read this file; export the variable in your shell profile too if you run commands that start the daemon from a terminal. |
 
 Type the token yourself. Never paste it into a chat with an assistant.
 
@@ -68,7 +68,7 @@ The daemon listens on `127.0.0.1:8765`. Change it with `HYPERWAVE_PORT` (set it 
 | Symptom | What to do |
 | --- | --- |
 | `status` says the daemon is not running | `hyperwave daemon` in a terminal shows why it stops (for example the token is missing). |
-| `no provider is enabled` | `TELEGRAM_BOT_TOKEN` is not visible to the daemon: open a new terminal after `setx`, or check `~/.config/hyperwave/env`. |
+| `no provider is enabled` | `HYPERWAVE_TELEGRAM_TOKEN` is not visible to the daemon: open a new terminal after `setx`, or check `~/.config/hyperwave/env`. |
 | `telegram: ... error: the bot token was rejected` | The token is wrong or was revoked: get a new one from @BotFather. |
 | `another program is polling this bot` | Only one program can read a bot: stop the other one (or the other hyperwave on another machine). |
 | The bot does not answer `/start` | Another chat is already linked: `hyperwave link telegram --reset`, then `/start` again. |
