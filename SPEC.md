@@ -166,7 +166,7 @@ src/
 tests/                 integration tests (fake provider, wiremock Telegram, end-to-end through the binary)
 docs/                  setup.md, clients.md, providers/telegram.md
 scripts/               install.sh (Linux, macOS) and install.ps1 (Windows)
-.github/workflows/     ci.yml, release.yml (tag v*.*.* builds and publishes), winget.yml
+.github/workflows/     ci.yml, release.yml (tag v*.*.* builds and publishes)
 Cargo.toml, README.md, LICENSE
 ```
 
@@ -316,7 +316,7 @@ The installers follow git-sweep's:
 `hyperwave update` asks GitHub for the newest release and, when it is newer, runs the installer for this platform
 with the resolved tag and the current binary's folder. Interactive commands print a one-line notice on stderr when a
 newer release exists (checked at most once a day, never for development builds, off with
-`HYPERWAVE_NO_UPDATE_CHECK`). Stable releases are also submitted to winget (`jmelosegui.hyperwave`).
+`HYPERWAVE_NO_UPDATE_CHECK`).
 
 ## Instant delivery in Claude Code
 

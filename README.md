@@ -98,7 +98,7 @@ logs, the server listens on localhost only and checks the `Host` header and the 
 - [docs/setup.md](docs/setup.md): setup, data folder, logs, troubleshooting
 - [docs/clients.md](docs/clients.md): Claude Code, Copilot CLI, VS Code and HTTP clients; hooks and the idle waker
 - [docs/providers/telegram.md](docs/providers/telegram.md): the Telegram provider
-- [docs/roadmap.md](docs/roadmap.md): plans for winget, more providers, calvin integration and an agent skill
+- [docs/roadmap.md](docs/roadmap.md): plans for more providers, calvin integration and an agent skill
 
 ## Development
 
@@ -109,8 +109,7 @@ cargo test
 ```
 
 Releases: push a `vX.Y.Z` tag (`vX.Y.Z-rc.1` for a prerelease). The release workflow builds Linux, macOS and
-Windows on amd64 and arm64, publishes the archives with `checksums.txt`, and submits stable releases to winget
-(needs the `WINGET_TOKEN` secret; the first winget submission must be made by hand).
+Windows on amd64 and arm64 and publishes the archives with `checksums.txt`.
 
 ## License
 

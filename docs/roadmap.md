@@ -1,70 +1,15 @@
 # Roadmap
 
-Four plans: publishing to winget, adding more providers, integrating with
-[calvin](https://github.com/jmelosegui/calvin), and an agent skill. They are independent;
-winget is the smallest and unblocks Windows users first.
+Three plans: more providers, integration with
+[calvin](https://github.com/jmelosegui/calvin), and an agent skill. They are independent. Install and update stay
+with the install scripts and `hyperwave update` (the git-sweep style); hyperwave is not
+published to winget.
 
 Status keys: **todo**, **doing**, **done**.
 
 ---
 
-## 1. winget
-
-**Goal:** `winget install jmelosegui.hyperwave` works, and every stable release reaches winget
-without manual steps.
-
-**Where we are:** `release.yml` already has a `winget` job (winget-releaser, stable tags only,
-`hyperwave_<version>_windows_<arch>.zip`). It can only *update* an existing package, so the
-first version must be submitted by hand.
-
-### Steps
-
-| # | Step | Who | Status |
-|---|---|---|---|
-| 1 | Publish the repo and tag `v0.1.0`, so the release zips exist. | owner | todo |
-| 2 | Make sure `jmelosegui/winget-pkgs` (a fork of `microsoft/winget-pkgs`) exists. git-sweep already uses it. | owner | todo |
-| 3 | Create a classic PAT with `public_repo` scope and add it to the repo as the `WINGET_TOKEN` secret. | owner | todo |
-| 4 | Until step 5 is merged, the `winget` job fails on release. Mark it `continue-on-error: true`, or skip it with a repo variable (`if: vars.WINGET_ENABLED == 'true'`). | code | todo |
-| 5 | First submission by hand (below). Moderation takes a few days. | owner | todo |
-| 6 | After it merges, set `WINGET_ENABLED=true`. From the next stable tag on, the job opens the PR. | owner | todo |
-| 7 | Make `hyperwave update` winget-aware (below). | code | todo |
-| 8 | Add `winget install jmelosegui.hyperwave` / `winget upgrade` to README and docs/setup.md. | code | todo |
-
-### First submission
-
-```powershell
-winget install Microsoft.WingetCreate
-wingetcreate new `
-  https://github.com/jmelosegui/hyperwave/releases/download/v0.1.0/hyperwave_0.1.0_windows_amd64.zip `
-  https://github.com/jmelosegui/hyperwave/releases/download/v0.1.0/hyperwave_0.1.0_windows_arm64.zip
-```
-
-Answer the prompts with:
-
-- PackageIdentifier `jmelosegui.hyperwave`, Publisher `jmelosegui`, License `MIT`
-- InstallerType `zip`, NestedInstallerType `portable`
-- NestedInstallerFiles: `RelativeFilePath: hyperwave.exe`, `PortableCommandAlias: hyperwave`
-- ShortDescription: "A message bridge between your phone and your AI agents"
-
-Validate with `winget validate <manifest folder>` and `winget install --manifest <folder>`
-in Windows Sandbox, then submit with `wingetcreate submit <folder>`.
-
-### `hyperwave update` and winget
-
-winget records the version it installed. If `hyperwave update` replaces the exe in place,
-`winget upgrade` and `winget list` report the wrong version. Plan:
-
-- Detect a winget install: the exe lives under `%LOCALAPPDATA%\Microsoft\WinGet\Packages\jmelosegui.hyperwave_*`,
-  or is reached through the `%LOCALAPPDATA%\Microsoft\WinGet\Links` alias.
-- In that case `update` prints `installed with winget: run  winget upgrade jmelosegui.hyperwave`
-  and exits 0. `update --check` and the daily notice say the same.
-- `service install` must point the logon entry at the stable `Links\hyperwave.exe`, not the
-  versioned package folder, so it survives upgrades.
-- Test with a fake path layout (no real winget needed).
-
----
-
-## 2. More providers
+## 1. More providers
 
 **Goal:** talk to your agents from the app you already use, with more than one provider
 enabled at a time.
@@ -116,7 +61,7 @@ Signal (no official bot API; would need `signal-cli`). Revisit if there is deman
 
 ---
 
-## 3. calvin integration
+## 2. calvin integration
 
 **Goal:** calvin knows what your agents are doing; hyperwave reaches your phone. Together,
 calvin can tell you on your phone when something needs you, and you can ask calvin from
@@ -192,7 +137,7 @@ Only counts and timings are imported by default; message text needs an explicit 
 - An integration test in calvin against a fake hyperwave (a small axum server), so calvin's
   CI does not need hyperwave installed.
 
-### Decisions to make
+### Decisions (agreed)
 
 1. Should "waiting for you" use calvin's session watching (no hooks, calvin's rule) or
    hyperwave's hook? Proposed: calvin's watching, because it needs no setup.
@@ -202,7 +147,7 @@ Only counts and timings are imported by default; message text needs an explicit 
 
 ---
 
-## 4. Agent skill
+## 3. Agent skill
 
 **Goal:** agents know *when* and *how* to use hyperwave, not just which tools exist.
 
@@ -236,7 +181,7 @@ It does not cover the behavior people want from "I'm leaving, keep me posted on 
   matches the binary's version.
 - Tests: written, refreshed, kept when edited by the user, and removed.
 
-### Decisions to make
+### Decisions (agreed)
 
 1. Should the skill stay small and refer to the MCP tools, or repeat their details? Proposed:
    small, since only its description is loaded until it triggers.

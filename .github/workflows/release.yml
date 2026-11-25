@@ -96,19 +96,3 @@ jobs:
           flags=(--generate-notes --title "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY")
           if [[ "$GITHUB_REF_NAME" == *-* ]]; then flags+=(--prerelease); fi
           gh release create "$GITHUB_REF_NAME" dist/* "${flags[@]}"
-
-  winget:
-    # A release created with GITHUB_TOKEN does not trigger other workflows, so submit from here.
-    # winget only accepts stable releases, and the WINGET_TOKEN secret must be set.
-    name: Submit to winget
-    needs: release
-    if: ${{ !contains(github.ref_name, '-') }}
-    runs-on: ubuntu-latest
-    steps:
-      - name: Submit to winget-pkgs
-        uses: vedantmgoyal2009/winget-releaser@v2
-        with:
-          identifier: jmelosegui.hyperwave
-          token: ${{ secrets.WINGET_TOKEN }}
-          release-tag: ${{ github.ref_name }}
-          installers-regex: ^hyperwave_.*_windows_.*\.zip$
