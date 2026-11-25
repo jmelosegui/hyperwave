@@ -54,13 +54,15 @@ turn that off.
 3. `hyperwave service install` starts the daemon now and at every logon (no administrator rights needed).
 4. Send `/start` to your bot. It answers "Linked". Only that chat can talk to your agents.
 5. `hyperwave status` should show `telegram: running, linked`.
-6. Connect your agents, for example Claude Code:
+6. Connect your agents:
 
    ```bash
-   claude mcp add --scope user hyperwave -- hyperwave stdio --client claude-code
+   hyperwave setup claude     # Claude Code: MCP server and message hooks
+   hyperwave setup copilot    # GitHub Copilot CLI: MCP server and message hooks
    ```
 
-   `hyperwave setup --clients` prints the configuration for other agents. See [docs/clients.md](docs/clients.md).
+   Then restart the agent. Both are safe to run again; `--remove` undoes them and `--no-hooks` adds only the MCP
+   server. `hyperwave setup --clients` prints the configuration for other agents. See [docs/clients.md](docs/clients.md).
 
 ## Usage
 
@@ -75,6 +77,7 @@ hyperwave hook                    agent hook: inject unread messages into the ag
 hyperwave link telegram --reset   link a different chat
 hyperwave service start|stop|status|install|uninstall
 hyperwave setup [--clients]       setup steps
+hyperwave setup claude|copilot    add hyperwave to Claude Code or Copilot CLI (--remove undoes it)
 ```
 
 Every command has `--help`. Agents get six MCP tools: `send`, `read`, `wait`, `peek`, `history` and `status`.

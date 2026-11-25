@@ -6,6 +6,24 @@ every message once. A new client name starts at the latest message (it does not 
 
 Tools: `send`, `read`, `wait`, `peek`, `history`, `status`.
 
+## The quick way
+
+```bash
+hyperwave setup claude     # Claude Code
+hyperwave setup copilot    # GitHub Copilot CLI
+```
+
+Each adds the MCP server and the message hooks described below to the agent's own files, keeping everything else
+(the previous file is saved as `<file>.hyperwave.bak`). Run it again at any time; it replaces its own entries.
+
+| Option | Effect |
+| --- | --- |
+| `--client NAME` | Use another client name (default `claude-code` / `copilot`) |
+| `--no-hooks` | Only the MCP server |
+| `--remove` | Take hyperwave out of the agent |
+
+Restart the agent afterwards. The sections below show what gets written, for doing it by hand.
+
 ## Claude Code
 
 ```bash
@@ -55,6 +73,17 @@ does not mark messages read, so the session then calls the `read` tool and start
       "args": ["stdio", "--client", "copilot"],
       "tools": ["*"]
     }
+  }
+}
+```
+
+Hooks, in `~/.copilot/settings.json` (Copilot expects `--format copilot`):
+
+```json
+{
+  "hooks": {
+    "postToolUse": [ { "type": "command", "command": "hyperwave hook --client copilot --format copilot", "timeoutSec": 10 } ],
+    "userPromptSubmitted": [ { "type": "command", "command": "hyperwave hook --client copilot --format copilot", "timeoutSec": 10 } ]
   }
 }
 ```

@@ -160,6 +160,7 @@ src/
   http.rs              axum router: /mcp, /api/*, bearer key and Host checks
   stdio.rs             stdio proxy to the daemon's /mcp, starts the daemon if needed
   cli.rs               clap commands and their output
+  agents.rs            `setup claude|copilot`: idempotent edits of the agents' MCP and hook config files
   service.rs           logon start: Run key (Windows), systemd user unit (Linux), LaunchAgent (macOS)
   update.rs            daily update notice and `hyperwave update` (runs the installer script)
 tests/                 integration tests (fake provider, wiremock Telegram, end-to-end through the binary)
@@ -278,12 +279,14 @@ hyperwave read  --client claude-code          # prints and consumes unread messa
 hyperwave wait  --client claude-code --timeout 3000
                                               # blocks until a message arrives, prints it WITHOUT consuming it,
                                               # exits 0; exits 2 on timeout. Used as a background waker.
-hyperwave hook  --client claude-code          # for Claude Code hooks, see below
+hyperwave hook  --client claude-code          # for agent hooks, see below (--format claude|copilot|plain)
 hyperwave history [-n 50] [--before ID]       # both directions
 hyperwave link telegram --reset               # unlink so the next /start links again
 hyperwave service install | uninstall         # start the daemon at logon (and now) / stop doing so
 hyperwave service start | stop | status       # control the background daemon
 hyperwave setup [--clients]                   # setup steps for providers and MCP clients
+hyperwave setup claude | copilot [--client NAME] [--no-hooks] [--remove]
+                                              # add (or remove) the MCP server and hooks in the agent's config
 hyperwave update [--prerelease] [--check] [--force]
 ```
 
@@ -342,10 +345,31 @@ Two parts, both documented in `docs/clients.md` with copy-paste config.
    time wakes it within seconds. The session then reads the message with `read` and starts the waker again. `wait`
    does not consume, so the message is still there for `read`.
 
-Other clients (Copilot CLI and so on) use `wait` or poll `read`; `docs/clients.md` shows their MCP config:
+Other clients use `wait` or poll `read`; `docs/clients.md` shows their MCP config:
 - Claude Code: `claude mcp add --scope user hyperwave -- hyperwave stdio --client claude-code`
 - Copilot CLI: an entry named `hyperwave` in `~/.copilot/mcp-config.json` running `hyperwave stdio --client copilot`
 - HTTP clients: `http://127.0.0.1:8765/mcp` with the bearer header.
+
+## Agent setup commands
+
+`hyperwave setup claude` and `hyperwave setup copilot` write the configuration above for the user:
+
+| Agent | MCP server | Hooks |
+| --- | --- | --- |
+| Claude Code | `mcpServers.hyperwave` in `~/.claude.json` (`type: stdio`) | `PostToolUse` (matcher `*`) and `UserPromptSubmit` in `~/.claude/settings.json`; both files in `$CLAUDE_CONFIG_DIR` when set |
+| Copilot CLI | `mcpServers.hyperwave` in `$COPILOT_HOME/mcp-config.json` (`type: local`, default `~/.copilot`) | `postToolUse` and `userPromptSubmitted` in `$COPILOT_HOME/settings.json`, running `hook --format copilot`, which prints `{"additionalContext": ...}` |
+
+- Idempotent: hyperwave's server entry is replaced, and every existing hyperwave hook (a command that runs
+  `hyperwave [--home X] [--port N] hook`) is removed before the new ones are added. Other keys keep their order
+  (`serde_json` `preserve_order`).
+- The command is `hyperwave` when the `hyperwave` on PATH is the running binary, otherwise its absolute path
+  (quoted for the shell; Copilot hooks then get separate `bash` and `powershell` commands). Non-default
+  `--home`/`--port` are passed on so the agent reaches the same daemon.
+- A missing or empty file counts as `{}`. A file that is not valid JSON (comments included) is left untouched and
+  the command fails. Writes are atomic (temp file and rename) and keep the previous file as `<file>.hyperwave.bak`.
+- `--client NAME` changes the client name (defaults `claude-code` and `copilot`), `--no-hooks` writes only the MCP
+  server (and removes hyperwave hooks), `--remove` removes both, dropping hook groups and events it leaves empty.
+- The output lists each file as `updated` or `unchanged`, then tells the user to restart the agent.
 
 ## Owner setup (docs/setup.md and docs/providers/telegram.md)
 

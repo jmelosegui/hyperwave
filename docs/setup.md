@@ -40,7 +40,8 @@ Send `/start` to your bot. It answers "Linked. I will read and answer messages f
 
 ## 5. Connect agents
 
-See [clients.md](clients.md), or run `hyperwave setup --clients`.
+`hyperwave setup claude` or `hyperwave setup copilot`, then restart the agent. For other agents see
+[clients.md](clients.md), or run `hyperwave setup --clients`.
 
 ## Data folder
 

@@ -4,6 +4,7 @@
 //! SQLite and serves them to MCP clients over Streamable HTTP and to the CLI over a small REST API.
 #![forbid(unsafe_code)]
 
+pub mod agents;
 pub mod cli;
 pub mod client;
 pub mod config;

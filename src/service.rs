@@ -20,8 +20,8 @@ pub fn unix_env_file() -> PathBuf {
         .join("env")
 }
 
-/// The daemon arguments the service runs, with `--home` / `--port` only when not the defaults.
-fn daemon_args(paths: &Paths) -> Vec<String> {
+/// `--home` / `--port` when not the defaults, so another process reaches the same daemon.
+pub fn global_args(paths: &Paths) -> Vec<String> {
     let mut args = Vec::new();
     if paths.home != default_home() {
         args.push("--home".into());
@@ -31,6 +31,12 @@ fn daemon_args(paths: &Paths) -> Vec<String> {
         args.push("--port".into());
         args.push(paths.port.to_string());
     }
+    args
+}
+
+/// The daemon arguments the service runs.
+fn daemon_args(paths: &Paths) -> Vec<String> {
+    let mut args = global_args(paths);
     args.push("daemon".into());
     args
 }

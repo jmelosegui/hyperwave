@@ -13,6 +13,7 @@ use clap::{Args, Parser, Subcommand};
 use serde_json::{Value, json};
 
 use crate::{
+    agents,
     client::{CallError, DaemonClient, ensure_daemon, spawn_detached, wait_until_running},
     config::{Paths, sanitize_client},
     daemon,
@@ -37,7 +38,7 @@ Getting started:
   1. Create a bot with @BotFather and set TELEGRAM_BOT_TOKEN   (hyperwave setup shows the steps)
   2. hyperwave service install                                  start the daemon at logon
   3. Send /start to your bot to link your chat
-  4. Add `hyperwave stdio` as an MCP server in your agent      (hyperwave setup --clients)
+  4. hyperwave setup claude    (or: hyperwave setup copilot)     add hyperwave to your agent
 
 Examples:
   hyperwave status                  is everything running and linked?
@@ -160,14 +161,18 @@ Messages stay unread so the agent that runs this can still `read` them. Use --co
     #[command(after_help = "\
 Prints nothing when there is nothing to read, so it is cheap to run on every tool call.
 Use the same --client name as the agent's MCP server so messages are delivered once.
+`hyperwave setup claude` and `hyperwave setup copilot` register this hook for you.
 Claude Code (settings.json):
   \"hooks\": { \"PostToolUse\": [ { \"matcher\": \"*\", \"hooks\": [ { \"type\": \"command\", \"command\": \"hyperwave hook --client claude-code\" } ] } ] }")]
     Hook {
         /// Client name used for read tracking
         #[arg(long, default_value = "hook")]
         client: String,
-        /// Print plain text instead of Claude Code hook JSON
-        #[arg(long)]
+        /// Output for the agent that runs the hook
+        #[arg(long, value_enum, default_value_t = HookFormat::Claude)]
+        format: HookFormat,
+        /// Same as --format plain
+        #[arg(long, hide = true)]
         plain: bool,
     },
 
@@ -200,11 +205,22 @@ Example (Claude Code):  claude mcp add --scope user hyperwave -- hyperwave stdio
     #[command(subcommand)]
     Service(ServiceCommand),
 
-    /// Show setup steps for providers and agents
+    /// Show setup steps, or add hyperwave to an agent
+    #[command(
+        args_conflicts_with_subcommands = true,
+        after_help = "Examples:
+  hyperwave setup                     provider setup steps
+  hyperwave setup claude              add the MCP server and hooks to Claude Code
+  hyperwave setup copilot --no-hooks  add only the MCP server to GitHub Copilot CLI
+  hyperwave setup claude --remove     take hyperwave out of Claude Code
+  hyperwave setup --clients           configuration for other agents"
+    )]
     Setup {
         /// Show how to add hyperwave to MCP clients
         #[arg(long)]
         clients: bool,
+        #[command(subcommand)]
+        agent: Option<SetupAgent>,
     },
 
     /// Update hyperwave to the newest release
@@ -219,6 +235,49 @@ Example (Claude Code):  claude mcp add --scope user hyperwave -- hyperwave stdio
         #[arg(long)]
         force: bool,
     },
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, clap::ValueEnum)]
+pub enum HookFormat {
+    /// Claude Code hook JSON (hookSpecificOutput.additionalContext)
+    Claude,
+    /// Copilot CLI hook JSON (additionalContext)
+    Copilot,
+    /// Plain text
+    Plain,
+}
+
+#[derive(Debug, Subcommand)]
+pub enum SetupAgent {
+    /// Add hyperwave to Claude Code: the MCP server and the message hooks
+    #[command(
+        after_help = "Writes the MCP server to ~/.claude.json and the PostToolUse and \
+UserPromptSubmit hooks to ~/.claude/settings.json (both in $CLAUDE_CONFIG_DIR when set).
+Safe to run again; other settings are kept and the old file is saved as <file>.hyperwave.bak.
+Restart Claude Code afterwards."
+    )]
+    Claude(AgentArgs),
+    /// Add hyperwave to GitHub Copilot CLI: the MCP server and the message hooks
+    #[command(
+        after_help = "Writes the MCP server to ~/.copilot/mcp-config.json and the postToolUse \
+and userPromptSubmitted hooks to ~/.copilot/settings.json (in $COPILOT_HOME when set).
+Safe to run again; other settings are kept and the old file is saved as <file>.hyperwave.bak.
+Restart Copilot CLI afterwards."
+    )]
+    Copilot(AgentArgs),
+}
+
+#[derive(Debug, Args)]
+pub struct AgentArgs {
+    /// Client name for read tracking [default: claude-code or copilot]
+    #[arg(long)]
+    pub client: Option<String>,
+    /// Add only the MCP server, no hooks (removes hyperwave hooks added before)
+    #[arg(long)]
+    pub no_hooks: bool,
+    /// Remove hyperwave's MCP server and hooks from the agent
+    #[arg(long)]
+    pub remove: bool,
 }
 
 #[derive(Debug, Subcommand)]
@@ -444,8 +503,13 @@ async fn dispatch(command: Commands, paths: &Paths) -> Result<u8> {
             }
             Ok(0)
         }
-        Commands::Hook { client, plain } => {
-            hook(paths, &client, plain).await;
+        Commands::Hook {
+            client,
+            format,
+            plain,
+        } => {
+            let format = if plain { HookFormat::Plain } else { format };
+            hook(paths, &client, format).await;
             Ok(0)
         }
         Commands::Link { provider, reset } => {
@@ -486,7 +550,10 @@ async fn dispatch(command: Commands, paths: &Paths) -> Result<u8> {
             }
         }
         Commands::Service(cmd) => service_cmd(paths, cmd).await,
-        Commands::Setup { clients } => {
+        Commands::Setup {
+            agent: Some(agent), ..
+        } => setup_agent(paths, agent),
+        Commands::Setup { clients, .. } => {
             if clients {
                 println!("{}", clients_help());
             } else {
@@ -635,7 +702,7 @@ const HOOK_MAX_CHARS: usize = 8000;
 
 /// Never fails and never prints anything except a valid result: an agent hook must not break
 /// the agent's prompt.
-async fn hook(paths: &Paths, client: &str, plain: bool) {
+async fn hook(paths: &Paths, client: &str, format: HookFormat) {
     let event = if std::io::stdin().is_terminal() {
         None
     } else {
@@ -647,10 +714,10 @@ async fn hook(paths: &Paths, client: &str, plain: bool) {
     };
     let event = event.unwrap_or_else(|| "UserPromptSubmit".to_string());
     match hook_text(paths, client).await {
-        Ok(Some(text)) => {
-            if plain {
-                println!("{text}");
-            } else {
+        Ok(Some(text)) => match format {
+            HookFormat::Plain => println!("{text}"),
+            HookFormat::Copilot => println!("{}", json!({ "additionalContext": text })),
+            HookFormat::Claude => {
                 let out = json!({
                     "hookSpecificOutput": {
                         "hookEventName": event,
@@ -659,7 +726,7 @@ async fn hook(paths: &Paths, client: &str, plain: bool) {
                 });
                 println!("{out}");
             }
-        }
+        },
         Ok(None) => {}
         Err(e) => {
             crate::logging::init(&paths.home, "hook.log", false);
@@ -802,6 +869,46 @@ async fn stop(paths: &Paths) -> Result<u8> {
     bail!("the daemon did not stop within 5 s")
 }
 
+fn setup_agent(paths: &Paths, cmd: SetupAgent) -> Result<u8> {
+    let (agent, args) = match cmd {
+        SetupAgent::Claude(a) => (agents::Agent::Claude, a),
+        SetupAgent::Copilot(a) => (agents::Agent::Copilot, a),
+    };
+    let client = sanitize_client(args.client.as_deref().unwrap_or(agent.default_client()));
+    let exe = agents::Exe::current()?;
+    let opts = agents::Options {
+        client: client.clone(),
+        hooks: !args.no_hooks,
+        remove: args.remove,
+        global: service::global_args(paths),
+    };
+    let changes = agents::apply(agent, &exe, &opts)?;
+    for c in &changes {
+        let state = if c.changed { "updated" } else { "unchanged" };
+        println!("{state:>9}  {}  ({})", c.path.display(), c.what);
+    }
+    let name = agent.name();
+    if args.remove {
+        println!("\nhyperwave was removed from {name}. Restart it to apply.");
+        return Ok(0);
+    }
+    if !exe.bare {
+        println!(
+            "\nNote: hyperwave is not on your PATH, so {name} will run {}",
+            exe.path
+        );
+    }
+    println!("\nRestart {name} to load hyperwave (client name: {client}).");
+    if agent == agents::Agent::Claude {
+        println!(
+            "To wake an idle session, ask it to run in the background:  \
+             hyperwave wait --client {client} --timeout 3000"
+        );
+    }
+    println!("Check the daemon and your link with:  hyperwave status");
+    Ok(0)
+}
+
 fn setup_help() -> String {
     let env_hint = if cfg!(windows) {
         "     setx TELEGRAM_BOT_TOKEN \"123456:ABC...\"     (then open a new terminal)"
@@ -827,7 +934,13 @@ More: https://github.com/{REPO}/blob/main/docs/setup.md"
 
 fn clients_help() -> String {
     format!(
-        "Add hyperwave to your agents (each gets its own unread cursor through --client):
+        "Add hyperwave to your agents (each gets its own unread cursor through --client).
+
+The quickest way, for the MCP server and the hooks that show your messages while it works:
+  hyperwave setup claude
+  hyperwave setup copilot
+
+By hand:
 
 Claude Code:
   claude mcp add --scope user hyperwave -- hyperwave stdio --client claude-code
