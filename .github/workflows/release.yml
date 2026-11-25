@@ -1,0 +1,114 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*.*.*'
+
+permissions:
+  contents: write
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  build:
+    name: Build ${{ matrix.os_name }}_${{ matrix.arch }}
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: true
+      matrix:
+        include:
+          # Built on 22.04 so the binary runs on glibc 2.35 and newer.
+          - { runner: ubuntu-22.04,     target: x86_64-unknown-linux-gnu,  os_name: linux,   arch: amd64 }
+          - { runner: ubuntu-22.04-arm, target: aarch64-unknown-linux-gnu, os_name: linux,   arch: arm64 }
+          - { runner: macos-latest,     target: aarch64-apple-darwin,      os_name: darwin,  arch: arm64 }
+          - { runner: macos-latest,     target: x86_64-apple-darwin,       os_name: darwin,  arch: amd64 }
+          - { runner: windows-latest,   target: x86_64-pc-windows-msvc,    os_name: windows, arch: amd64 }
+          - { runner: windows-11-arm,   target: aarch64-pc-windows-msvc,   os_name: windows, arch: arm64 }
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+
+      - name: Setup Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+
+      - name: Version from tag
+        shell: bash
+        run: |
+          echo "HYPERWAVE_VERSION=${GITHUB_REF_NAME#v}" >> "$GITHUB_ENV"
+
+      - name: Build
+        run: cargo build --release --locked --target ${{ matrix.target }}
+
+      - name: Package
+        shell: bash
+        run: |
+          set -euo pipefail
+          name="hyperwave_${HYPERWAVE_VERSION}_${{ matrix.os_name }}_${{ matrix.arch }}"
+          mkdir -p "dist/$name"
+          cp LICENSE README.md "dist/$name/"
+          if [ "${{ matrix.os_name }}" = "windows" ]; then
+            cp "target/${{ matrix.target }}/release/hyperwave.exe" "dist/$name/"
+            (cd "dist/$name" && 7z a -tzip "../$name.zip" . > /dev/null)
+          else
+            cp "target/${{ matrix.target }}/release/hyperwave" "dist/$name/"
+            tar -czf "dist/$name.tar.gz" -C "dist/$name" .
+          fi
+          rm -rf "dist/$name"
+          ls -l dist
+
+      - name: Smoke test
+        if: matrix.target != 'x86_64-apple-darwin'
+        shell: bash
+        run: |
+          "target/${{ matrix.target }}/release/hyperwave" --version | grep -F "$HYPERWAVE_VERSION"
+
+      - name: Upload
+        uses: actions/upload-artifact@v4
+        with:
+          name: dist-${{ matrix.os_name }}-${{ matrix.arch }}
+          path: dist/*
+
+  release:
+    name: Publish
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download
+        uses: actions/download-artifact@v4
+        with:
+          pattern: dist-*
+          path: dist
+          merge-multiple: true
+
+      - name: Checksums
+        working-directory: dist
+        run: sha256sum hyperwave_* > checksums.txt && cat checksums.txt
+
+      - name: Create release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          flags=(--generate-notes --title "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY")
+          if [[ "$GITHUB_REF_NAME" == *-* ]]; then flags+=(--prerelease); fi
+          gh release create "$GITHUB_REF_NAME" dist/* "${flags[@]}"
+
+  winget:
+    # A release created with GITHUB_TOKEN does not trigger other workflows, so submit from here.
+    # winget only accepts stable releases, and the WINGET_TOKEN secret must be set.
+    name: Submit to winget
+    needs: release
+    if: ${{ !contains(github.ref_name, '-') }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Submit to winget-pkgs
+        uses: vedantmgoyal2009/winget-releaser@v2
+        with:
+          identifier: jmelosegui.hyperwave
+          token: ${{ secrets.WINGET_TOKEN }}
+          release-tag: ${{ github.ref_name }}
+          installers-regex: ^hyperwave_.*_windows_.*\.zip$
