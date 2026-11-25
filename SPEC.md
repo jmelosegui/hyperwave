@@ -189,7 +189,10 @@ Everything comes from environment variables; nothing secret is written to disk.
 
 `--home` and `--port` override `HYPERWAVE_HOME` and `HYPERWAVE_PORT` on every command.
 
-Provider variables keep the service's own prefix (`TELEGRAM_`, later `SLACK_` and so on).
+Every variable starts with `HYPERWAVE_`, so hyperwave never picks up settings meant for another tool (another bot's
+`TELEGRAM_BOT_TOKEN`, for example, which would make two programs poll one bot). Provider variables are
+`HYPERWAVE_<PROVIDER>_<SETTING>` (`HYPERWAVE_TELEGRAM_TOKEN`, later `HYPERWAVE_SLACK_TOKEN` and so on); a provider is
+enabled when its required variables are set, and several can be enabled at once.
 
 A random local API key is generated on first start and saved in `HYPERWAVE_HOME/api-key` (in the owner's profile on
 Windows, mode 600 on Linux and macOS). HTTP callers must send it as `Authorization: Bearer <key>`. This protects the daemon from

@@ -35,10 +35,10 @@ over MCP (`hyperwave stdio`, or HTTP on 127.0.0.1), and you can use the commands
 
 const AFTER_HELP: &str = "\
 Getting started:
-  1. Create a bot with @BotFather and set HYPERWAVE_TELEGRAM_TOKEN   (hyperwave setup shows the steps)
-  2. hyperwave service install                                  start the daemon at logon
+  1. Create a bot with @BotFather and set HYPERWAVE_TELEGRAM_TOKEN  (hyperwave setup shows the steps)
+  2. hyperwave service install                                     start the daemon at logon
   3. Send /start to your bot to link your chat
-  4. hyperwave setup claude    (or: hyperwave setup copilot)     add hyperwave to your agent
+  4. hyperwave setup claude   (or: hyperwave setup copilot)        add hyperwave to your agent
 
 Examples:
   hyperwave status                  is everything running and linked?
@@ -49,10 +49,10 @@ Examples:
 
 Environment:
   HYPERWAVE_TELEGRAM_TOKEN    Telegram bot token (enables the Telegram provider)
-  HYPERWAVE_TELEGRAM_CHAT_ID      optional: pin the owner's chat instead of linking with /start
-  HYPERWAVE_HOME        data folder (database, logs, API key)
-  HYPERWAVE_PORT        daemon port on 127.0.0.1 (default 8765)
-  HYPERWAVE_LOG         log level: error, warn, info (default), debug, trace
+  HYPERWAVE_TELEGRAM_CHAT_ID  optional: pin the owner's chat instead of linking with /start
+  HYPERWAVE_HOME              data folder (database, logs, API key)
+  HYPERWAVE_PORT              daemon port on 127.0.0.1 (default 8765)
+  HYPERWAVE_LOG               log level: error, warn, info (default), debug, trace
   HYPERWAVE_NO_UPDATE_CHECK   set to skip the daily update check
 
 Docs: https://github.com/jmelosegui/hyperwave";

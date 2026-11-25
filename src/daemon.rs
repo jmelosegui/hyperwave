@@ -42,7 +42,12 @@ pub fn no_provider_message() -> String {
     #[cfg(windows)]
     {
         let in_user_env = std::process::Command::new("reg")
-            .args(["query", r"HKCU\Environment", "/v", "HYPERWAVE_TELEGRAM_TOKEN"])
+            .args([
+                "query",
+                r"HKCU\Environment",
+                "/v",
+                "HYPERWAVE_TELEGRAM_TOKEN",
+            ])
             .stdout(std::process::Stdio::null())
             .stderr(std::process::Stdio::null())
             .status()
