@@ -40,29 +40,9 @@ pub fn any_provider_configured() -> Result<bool> {
 pub fn no_provider_message() -> String {
     let mut msg = "no provider is enabled: HYPERWAVE_TELEGRAM_TOKEN is not set.".to_string();
     #[cfg(windows)]
-    {
-        let in_user_env = std::process::Command::new("reg")
-            .args([
-                "query",
-                r"HKCU\Environment",
-                "/v",
-                "HYPERWAVE_TELEGRAM_TOKEN",
-            ])
-            .stdout(std::process::Stdio::null())
-            .stderr(std::process::Stdio::null())
-            .status()
-            .is_ok_and(|s| s.success());
-        if in_user_env {
-            msg.push_str(
-                " It is saved in your user environment but this terminal started before that: \
-                 open a new terminal and try again.",
-            );
-            return msg;
-        }
-        msg.push_str(
-            " Set it with  setx HYPERWAVE_TELEGRAM_TOKEN \"<token from @BotFather>\"  and open a new terminal.",
-        );
-    }
+    msg.push_str(
+        " Set it with  setx HYPERWAVE_TELEGRAM_TOKEN \"<token from @BotFather>\"  and try again.",
+    );
     #[cfg(not(windows))]
     msg.push_str(
         " Export it in your shell profile and put HYPERWAVE_TELEGRAM_TOKEN=<token> in ~/.config/hyperwave/env.",

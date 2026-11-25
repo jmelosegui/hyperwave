@@ -917,7 +917,7 @@ fn setup_agent(paths: &Paths, cmd: SetupAgent) -> Result<u8> {
 
 fn setup_help() -> String {
     let env_hint = if cfg!(windows) {
-        "     setx HYPERWAVE_TELEGRAM_TOKEN \"123456:ABC...\"     (then open a new terminal)"
+        "     setx HYPERWAVE_TELEGRAM_TOKEN \"123456:ABC...\""
     } else {
         "     mkdir -p ~/.config/hyperwave && echo 'HYPERWAVE_TELEGRAM_TOKEN=123456:ABC...' > ~/.config/hyperwave/env\n     \
          chmod 600 ~/.config/hyperwave/env && export HYPERWAVE_TELEGRAM_TOKEN=123456:ABC..."

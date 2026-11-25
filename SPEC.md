@@ -377,7 +377,7 @@ Other clients use `wait` or poll `read`; `docs/clients.md` shows their MCP confi
 ## Owner setup (docs/setup.md and docs/providers/telegram.md)
 
 1. In Telegram, message @BotFather, send `/newbot`, choose a name and a username.
-2. Windows: `setx HYPERWAVE_TELEGRAM_TOKEN "<token>"`, then open a new terminal. Linux and macOS: put
+2. Windows: `setx HYPERWAVE_TELEGRAM_TOKEN "<token>"` (hyperwave also reads saved user variables from `HKCU\Environment`, so terminals opened before `setx` work too; `HYPERWAVE_IGNORE_USER_ENV` turns that off). Linux and macOS: put
    `HYPERWAVE_TELEGRAM_TOKEN=<token>` in `~/.config/hyperwave/env` (mode 600). The token is typed by the owner, never
    pasted into a chat with an assistant.
 3. Install with the one-line installer (or `cargo install --path .` from the repo), then `hyperwave service install`

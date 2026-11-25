@@ -60,21 +60,16 @@ impl std::fmt::Debug for TelegramConfig {
 
 impl TelegramConfig {
     pub fn from_env() -> Result<Option<Self>> {
-        let token = match std::env::var("HYPERWAVE_TELEGRAM_TOKEN") {
-            Ok(t) if !t.trim().is_empty() => t.trim().to_string(),
-            _ => return Ok(None),
+        let Some(token) = env_var("HYPERWAVE_TELEGRAM_TOKEN") else {
+            return Ok(None);
         };
-        let chat_id = match std::env::var("HYPERWAVE_TELEGRAM_CHAT_ID") {
-            Ok(v) if !v.trim().is_empty() => Some(
-                v.trim()
-                    .parse::<i64>()
-                    .context("HYPERWAVE_TELEGRAM_CHAT_ID must be a number")?,
-            ),
-            _ => None,
-        };
-        let api_base = std::env::var("HYPERWAVE_TELEGRAM_API_BASE")
-            .ok()
-            .filter(|v| !v.trim().is_empty())
+        let chat_id = env_var("HYPERWAVE_TELEGRAM_CHAT_ID")
+            .map(|v| {
+                v.parse::<i64>()
+                    .context("HYPERWAVE_TELEGRAM_CHAT_ID must be a number")
+            })
+            .transpose()?;
+        let api_base = env_var("HYPERWAVE_TELEGRAM_API_BASE")
             .unwrap_or_else(|| DEFAULT_TELEGRAM_API.to_string());
         Ok(Some(Self {
             token,
@@ -82,6 +77,59 @@ impl TelegramConfig {
             api_base: api_base.trim_end_matches('/').to_string(),
         }))
     }
+}
+
+/// Reads a setting from the environment, trimmed; empty counts as unset.
+///
+/// On Windows a variable saved with `setx` is not in the environment of terminals that were
+/// already open, so the user's saved variables (`HKCU\Environment`) are read as a fallback.
+/// `HYPERWAVE_IGNORE_USER_ENV` turns the fallback off (tests use it).
+pub fn env_var(name: &str) -> Option<String> {
+    if let Ok(v) = std::env::var(name)
+        && !v.trim().is_empty()
+    {
+        return Some(v.trim().to_string());
+    }
+    #[cfg(windows)]
+    if std::env::var_os("HYPERWAVE_IGNORE_USER_ENV").is_none() {
+        return saved_user_var(name);
+    }
+    None
+}
+
+#[cfg(windows)]
+fn saved_user_var(name: &str) -> Option<String> {
+    use std::os::windows::process::CommandExt;
+    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+    let out = std::process::Command::new("reg")
+        .args(["query", r"HKCU\Environment", "/v", name])
+        .stdin(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .creation_flags(CREATE_NO_WINDOW)
+        .output()
+        .ok()?;
+    if !out.status.success() {
+        return None;
+    }
+    parse_reg_value(&String::from_utf8_lossy(&out.stdout), name)
+}
+
+/// Finds `NAME    REG_SZ    value` in `reg query` output.
+#[cfg_attr(not(windows), allow(dead_code))]
+fn parse_reg_value(output: &str, name: &str) -> Option<String> {
+    output.lines().find_map(|line| {
+        let line = line.trim_start();
+        let head = line.get(..name.len())?;
+        if !head.eq_ignore_ascii_case(name) {
+            return None;
+        }
+        let rest = line[name.len()..].trim_start();
+        let value = ["REG_EXPAND_SZ", "REG_SZ"]
+            .iter()
+            .find_map(|ty| rest.strip_prefix(ty))?
+            .trim();
+        (!value.is_empty()).then(|| value.to_string())
+    })
 }
 
 /// The default data folder: `%LOCALAPPDATA%\hyperwave` on Windows, `~/.local/share/hyperwave` on
@@ -172,5 +220,16 @@ mod tests {
         assert_eq!(sanitize_client("Claude Code"), "claude-code");
         assert_eq!(sanitize_client("  "), "unknown");
         assert_eq!(sanitize_client("a/b\\c"), "a-b-c");
+    }
+
+    #[test]
+    fn parses_saved_user_variables() {
+        let out = "\r\nHKEY_CURRENT_USER\\Environment\r\n    hyperwave_telegram_token    REG_SZ    123:abc\r\n\r\n";
+        assert_eq!(
+            parse_reg_value(out, "HYPERWAVE_TELEGRAM_TOKEN").as_deref(),
+            Some("123:abc")
+        );
+        let out = "    HYPERWAVE_TELEGRAM_TOKEN_OLD    REG_SZ    x\r\n    HYPERWAVE_TELEGRAM_TOKEN    REG_SZ    \r\n";
+        assert_eq!(parse_reg_value(out, "HYPERWAVE_TELEGRAM_TOKEN"), None);
     }
 }

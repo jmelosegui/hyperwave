@@ -48,7 +48,7 @@ turn that off.
 
 1. Create a Telegram bot: talk to [@BotFather](https://t.me/BotFather), send `/newbot`, copy the token.
 2. Give hyperwave the token:
-   - Windows: `setx HYPERWAVE_TELEGRAM_TOKEN "123456:ABC..."` and open a new terminal.
+   - Windows: `setx HYPERWAVE_TELEGRAM_TOKEN "123456:ABC..."` (no need to open a new terminal).
    - Linux and macOS: `mkdir -p ~/.config/hyperwave && echo 'HYPERWAVE_TELEGRAM_TOKEN=123456:ABC...' > ~/.config/hyperwave/env && chmod 600 ~/.config/hyperwave/env`
      (and `export` it in your shell profile if you also run the daemon from a terminal).
 3. `hyperwave service install` starts the daemon now and at every logon (no administrator rights needed).
