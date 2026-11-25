@@ -98,6 +98,7 @@ logs, the server listens on localhost only and checks the `Host` header and the 
 - [docs/setup.md](docs/setup.md): setup, data folder, logs, troubleshooting
 - [docs/clients.md](docs/clients.md): Claude Code, Copilot CLI, VS Code and HTTP clients; hooks and the idle waker
 - [docs/providers/telegram.md](docs/providers/telegram.md): the Telegram provider
+- [docs/roadmap.md](docs/roadmap.md): plans for winget, more providers, calvin integration and an agent skill
 
 ## Development
 
