@@ -8,8 +8,27 @@ and answer you, even while they are busy or idle. Several agents can listen at o
 and nothing is lost while none of them is running.
 
 The name comes from Asimov's Foundation, where the hyperwave carries messages across the galaxy. It is a sibling of
-[Calvin](https://github.com/jmelosegui): Calvin helps you understand what your agents do, hyperwave lets you talk to
-them.
+[Calvin](https://github.com/jmelosegui/calvin): Calvin helps you understand what your agents do, hyperwave lets you
+talk to them.
+
+## Why
+
+AI agents now run long tasks on their own: refactors, test runs, migrations. But they still need you. They get
+stuck on a question, need approval for something risky, or finish while you are away from the desk. Today that means
+the agent waits in a terminal until you come back, and you don't know it is waiting.
+
+hyperwave closes that gap. Your phone becomes a remote for the agents running on your machine:
+
+- **Agents can reach you.** "Tests pass, PR is ready", "I need to drop a table, OK?", "Blocked on a missing key".
+- **You can reach them.** Answer the question, change the plan, or start new work from wherever you are, and the
+  agent picks it up mid-task or wakes up from idle.
+- **It stays yours.** Only the chat you link can talk to your agents. Everything runs on your machine, listens on
+  localhost only, and never writes your bot token to disk.
+- **It is not tied to one app or one agent.** Telegram is the first provider, and more can be added without
+  changing the agents' side. Any MCP client can connect, several at once, and each gets every message once.
+
+There are one-off scripts that let a single agent send you a Telegram alert. hyperwave is the shared, durable piece
+behind them: one background service, one link to your phone, any number of agents, and no lost messages.
 
 ## Install
 
@@ -57,12 +76,15 @@ turn that off.
 6. Connect your agents:
 
    ```bash
-   hyperwave setup claude     # Claude Code: MCP server and message hooks
-   hyperwave setup copilot    # GitHub Copilot CLI: MCP server and message hooks
+   hyperwave setup claude     # Claude Code: MCP server, message hooks and skill
+   hyperwave setup copilot    # GitHub Copilot CLI: MCP server, message hooks and skill
    ```
 
-   Then restart the agent. Both are safe to run again; `--remove` undoes them and `--no-hooks` adds only the MCP
-   server. `hyperwave setup --clients` prints the configuration for other agents. See [docs/clients.md](docs/clients.md).
+   Then restart the agent. Both are safe to run again; `--remove` undoes them, and `--no-hooks` and `--no-skill`
+   leave those parts out. `hyperwave setup --clients` prints the configuration for other agents. See
+   [docs/clients.md](docs/clients.md).
+7. Start Claude Code with `hyperwave claude` (it takes the same arguments as `claude`). Your messages then reach the
+   session right away, even while it waits for you. In Copilot CLI, ask the agent to listen for your messages.
 
 ## Usage
 
@@ -78,6 +100,7 @@ hyperwave link telegram --reset   link a different chat
 hyperwave service start|stop|status|install|uninstall
 hyperwave setup [--clients]       setup steps
 hyperwave setup claude|copilot    add hyperwave to Claude Code or Copilot CLI (--remove undoes it)
+hyperwave claude [ARGS]           start Claude Code with your messages pushed into the session
 ```
 
 Every command has `--help`. Agents get six MCP tools: `send`, `read`, `wait`, `peek`, `history` and `status`.
@@ -96,7 +119,7 @@ logs, the server listens on localhost only and checks the `Host` header and the 
 ## Docs
 
 - [docs/setup.md](docs/setup.md): setup, data folder, logs, troubleshooting
-- [docs/clients.md](docs/clients.md): Claude Code, Copilot CLI, VS Code and HTTP clients; hooks and the idle waker
+- [docs/clients.md](docs/clients.md): Claude Code, Copilot CLI, VS Code and HTTP clients; hooks, channels and the idle waker
 - [docs/providers/telegram.md](docs/providers/telegram.md): the Telegram provider
 - [docs/roadmap.md](docs/roadmap.md): plans for more providers, calvin integration and an agent skill
 

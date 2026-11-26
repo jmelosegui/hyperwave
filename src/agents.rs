@@ -13,8 +13,15 @@ use anyhow::{Context, Result, bail};
 use regex::Regex;
 use serde_json::{Map, Value, json};
 
-const SERVER: &str = "hyperwave";
+/// Name of hyperwave's MCP server in the agents' configuration.
+pub const SERVER: &str = "hyperwave";
 const HOOK_TIMEOUT_SECS: u64 = 10;
+
+const SKILL_TEMPLATE: &str = include_str!("../assets/SKILL.md");
+/// While this line is in the installed skill, setup may replace or remove the file; an owner who
+/// edits the skill deletes it to keep their version.
+const SKILL_MARKER: &str = "Written by hyperwave setup, which updates this file while this line \
+is here. Delete this line to keep your own edits.";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Agent {
@@ -42,6 +49,8 @@ impl Agent {
 pub struct Options {
     pub client: String,
     pub hooks: bool,
+    /// Install the agent skill (SKILL.md) that teaches the agent how to talk with the owner.
+    pub skill: bool,
     pub remove: bool,
     /// `--home` / `--port` to pass on, so the agent reaches the same daemon.
     pub global: Vec<String>,
@@ -162,19 +171,17 @@ fn env_dir(var: &str) -> Option<PathBuf> {
         .map(PathBuf::from)
 }
 
-/// Claude Code keeps user MCP servers in `~/.claude.json` and hooks in `~/.claude/settings.json`;
-/// both move to `$CLAUDE_CONFIG_DIR` when it is set.
+/// Claude Code keeps user MCP servers in `~/.claude.json`, hooks in `~/.claude/settings.json` and
+/// skills in `~/.claude/skills`; all move to `$CLAUDE_CONFIG_DIR` when it is set.
 fn claude(exe: &Exe, opts: &Options) -> Result<Vec<Change>> {
-    let (servers_file, settings_file) = match env_dir("CLAUDE_CONFIG_DIR") {
-        Some(dir) => (dir.join(".claude.json"), dir.join("settings.json")),
+    let (servers_file, config_dir) = match env_dir("CLAUDE_CONFIG_DIR") {
+        Some(dir) => (dir.join(".claude.json"), dir),
         None => {
             let home = home()?;
-            (
-                home.join(".claude.json"),
-                home.join(".claude").join("settings.json"),
-            )
+            (home.join(".claude.json"), home.join(".claude"))
         }
     };
+    let settings_file = config_dir.join("settings.json");
     let server = json!({
         "type": "stdio",
         "command": exe.path,
@@ -207,11 +214,12 @@ fn claude(exe: &Exe, opts: &Options) -> Result<Vec<Change>> {
             opts.client
         ))
     })?);
+    changes.push(edit_skill(&config_dir, exe, opts)?);
     Ok(changes)
 }
 
-/// Copilot CLI keeps user MCP servers in `$COPILOT_HOME/mcp-config.json` and hooks in
-/// `$COPILOT_HOME/settings.json` (default `~/.copilot`).
+/// Copilot CLI keeps user MCP servers in `$COPILOT_HOME/mcp-config.json`, hooks in
+/// `$COPILOT_HOME/settings.json` and skills in `$COPILOT_HOME/skills` (default `~/.copilot`).
 fn copilot(exe: &Exe, opts: &Options) -> Result<Vec<Change>> {
     let dir = match env_dir("COPILOT_HOME") {
         Some(dir) => dir,
@@ -253,7 +261,71 @@ fn copilot(exe: &Exe, opts: &Options) -> Result<Vec<Change>> {
             opts.client
         ))
     })?);
+    changes.push(edit_skill(&dir, exe, opts)?);
     Ok(changes)
+}
+
+/// The skill text for this agent: the template with the listener command for its client name.
+fn render_skill(exe: &Exe, opts: &Options) -> String {
+    let args = opts.args(&["wait", "--client", &opts.client, "--timeout", "3000"]);
+    let wait = if exe.bare {
+        format!("   ```\n   {}\n   ```", exe.shell(&args))
+    } else {
+        format!(
+            "   In bash or zsh:\n\n   ```bash\n   {}\n   ```\n\n   In PowerShell:\n\n   ```powershell\n   {}\n   ```",
+            exe.shell(&args),
+            exe.powershell(&args)
+        )
+    };
+    SKILL_TEMPLATE
+        .replace("\r\n", "\n")
+        .replace("{{MARKER}}", SKILL_MARKER)
+        .replace("{{WAIT}}", &wait)
+}
+
+/// Writes (or removes) `<dir>/skills/hyperwave/SKILL.md`. A skill the owner edited (the marker
+/// line is gone) is never replaced or deleted.
+fn edit_skill(dir: &Path, exe: &Exe, opts: &Options) -> Result<Change> {
+    let folder = dir.join("skills").join(SERVER);
+    let path = folder.join("SKILL.md");
+    let existing = match fs::read_to_string(&path) {
+        Ok(s) => Some(s.replace("\r\n", "\n")),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
+        Err(e) => return Err(e).with_context(|| format!("cannot read {}", path.display())),
+    };
+    let ours = existing.as_deref().is_none_or(|s| s.contains(SKILL_MARKER));
+    let change = |what: &str, changed: bool| Change {
+        path: path.clone(),
+        what: what.to_string(),
+        changed,
+    };
+    if opts.remove || !opts.skill {
+        return Ok(match existing {
+            None => change("no hyperwave skill", false),
+            Some(_) if !ours => change("skill kept: you edited it", false),
+            Some(_) => {
+                fs::remove_file(&path)
+                    .with_context(|| format!("cannot remove {}", path.display()))?;
+                let _ = fs::remove_dir(&folder);
+                change("removed skill hyperwave", true)
+            }
+        });
+    }
+    let text = render_skill(exe, opts);
+    if existing.as_deref() == Some(text.as_str()) {
+        return Ok(change("skill hyperwave", false));
+    }
+    if !ours {
+        return Ok(change(
+            "skill kept: you edited it (delete it to get the current one)",
+            false,
+        ));
+    }
+    fs::create_dir_all(&folder).with_context(|| format!("cannot create {}", folder.display()))?;
+    let tmp = sibling(&path, ".hyperwave.tmp");
+    fs::write(&tmp, &text).with_context(|| format!("cannot write {}", tmp.display()))?;
+    fs::rename(&tmp, &path).with_context(|| format!("cannot replace {}", path.display()))?;
+    Ok(change("skill hyperwave", true))
 }
 
 fn names(events: &[(&str, Value)]) -> String {

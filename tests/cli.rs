@@ -218,6 +218,88 @@ async fn end_to_end() {
     assert_eq!(code, 3);
 }
 
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn channel_mode_pushes_messages_into_the_session() {
+    let fake = FakeTelegram::start().await;
+    let env = std::sync::Arc::new(Env {
+        home: tempfile::tempdir().unwrap(),
+        port: free_port(),
+        api: fake.uri(),
+    });
+
+    let e = env.clone();
+    let mut child = e
+        .cmd()
+        .env("HYPERWAVE_CHANNEL", "1")
+        .args(["stdio", "--client", "chan"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .unwrap();
+    let mut stdin = child.stdin.take().unwrap();
+    let stdout = BufReader::new(child.stdout.take().unwrap());
+    let (tx, rx) = std::sync::mpsc::channel::<Value>();
+    std::thread::spawn(move || {
+        for line in stdout.lines().map_while(Result::ok) {
+            if let Ok(v) = serde_json::from_str(&line)
+                && tx.send(v).is_err()
+            {
+                break;
+            }
+        }
+    });
+    let next = || rx.recv_timeout(Duration::from_secs(20)).expect("no output");
+    let mut send = |v: Value| writeln!(stdin, "{v}").unwrap();
+
+    // The stateless protocol cannot carry channel events, so discovery is declined.
+    send(json!({ "jsonrpc": "2.0", "id": "d", "method": "server/discover", "params": {} }));
+    let reply = next();
+    assert_eq!(reply["id"], "d");
+    assert_eq!(reply["error"]["code"], -32601);
+
+    send(json!({
+        "jsonrpc": "2.0", "id": 1, "method": "initialize",
+        "params": { "protocolVersion": "2025-11-25", "capabilities": {},
+                    "clientInfo": { "name": "claude-code", "version": "1" } }
+    }));
+    let init = next();
+    assert_eq!(init["id"], 1);
+    assert_eq!(
+        init["result"]["capabilities"]["experimental"]["claude/channel"],
+        json!({})
+    );
+    assert!(init["result"]["capabilities"]["tools"].is_object());
+    assert!(
+        init["result"]["instructions"]
+            .as_str()
+            .unwrap()
+            .contains("Channel mode is on")
+    );
+    send(json!({ "jsonrpc": "2.0", "method": "notifications/initialized" }));
+
+    // Make sure the client's read position exists before the owner writes.
+    let e = env.clone();
+    blocking(move || e.run(&["peek", "--client", "chan"])).await;
+    fake.push(OWNER, "are you there?");
+
+    let event = next();
+    assert_eq!(event["method"], "notifications/claude/channel");
+    assert_eq!(event["params"]["content"], "are you there?");
+    assert_eq!(event["params"]["meta"]["provider"], "telegram");
+    assert!(event.get("id").is_none(), "a notification has no id");
+
+    let e = env.clone();
+    let (_, out, _) = blocking(move || e.run(&["peek", "--client", "chan", "--json"])).await;
+    let peek: Value = serde_json::from_str(&out).unwrap();
+    assert_eq!(peek["unread"], 0, "pushed messages are marked read");
+
+    drop(send);
+    drop(stdin);
+    let _ = child.kill();
+    let _ = child.wait();
+}
+
 #[test]
 fn hook_is_silent_when_the_daemon_is_down() {
     let home = tempfile::tempdir().unwrap();

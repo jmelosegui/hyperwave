@@ -149,6 +149,10 @@ Only counts and timings are imported by default; message text needs an explicit 
 
 ## 3. Agent skill
 
+**Status: done.** `setup claude|copilot` installs `assets/SKILL.md`. It also teaches the idle listener loop
+(`hyperwave wait` as a background command), which is how Copilot CLI hears you while idle. Claude Code gets the
+same through channels (`hyperwave claude`, also **done**).
+
 **Goal:** agents know *when* and *how* to use hyperwave, not just which tools exist.
 
 **Where we are:** the MCP server's `instructions` and tool descriptions explain `send`,
@@ -175,10 +179,9 @@ It does not cover the behavior people want from "I'm leaving, keep me posted on 
   `CLAUDE_CONFIG_DIR`).
 - `hyperwave setup copilot` writes it to `~/.copilot/skills/hyperwave/SKILL.md` (respecting
   `COPILOT_HOME`).
-- `--no-skill` skips it, and `--remove` deletes it, but only when the file is unchanged from
-  what hyperwave wrote. A file the user edited is left alone, with a notice.
-- Re-running setup after an update refreshes the file when it is unchanged, so the skill
-  matches the binary's version.
+- `--no-skill` skips it (and removes an unedited one), and `--remove` deletes it. A file the user edited is never
+  replaced or deleted: the skill has a marker line, and removing that line marks it as the user's own.
+- Re-running setup refreshes the file while the marker is there, so the skill matches the binary's version.
 - Tests: written, refreshed, kept when edited by the user, and removed.
 
 ### Decisions (agreed)

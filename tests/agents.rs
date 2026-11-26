@@ -68,7 +68,14 @@ fn claude_setup_is_idempotent_keeps_other_settings_and_removes_cleanly() {
 
     setup(tmp.path(), &["claude"]);
     let out = setup(tmp.path(), &["claude"]);
-    assert_eq!(out.matches("unchanged").count(), 2, "{out}");
+    assert_eq!(out.matches("unchanged").count(), 3, "{out}");
+    let skill = fs::read_to_string(dir.join("skills").join("hyperwave").join("SKILL.md")).unwrap();
+    assert!(skill.starts_with("---\nname: hyperwave\n"), "{skill}");
+    assert!(
+        skill.contains("wait --client claude-code --timeout 3000"),
+        "{skill}"
+    );
+    assert!(!skill.contains("{{"), "{skill}");
 
     let s = read(&servers);
     assert_eq!(s["numStartups"], 7);
@@ -111,6 +118,50 @@ fn claude_setup_is_idempotent_keeps_other_settings_and_removes_cleanly() {
         json!({ "model": "opus", "hooks": { "PostToolUse": [
             { "matcher": "Bash", "hooks": [ { "type": "command", "command": "lint" } ] } ] } })
     );
+    assert!(!dir.join("skills").join("hyperwave").exists());
+}
+
+#[test]
+fn setup_keeps_a_skill_the_owner_edited() {
+    let tmp = tempfile::tempdir().unwrap();
+    let skill = tmp
+        .path()
+        .join("copilot")
+        .join("skills")
+        .join("hyperwave")
+        .join("SKILL.md");
+    setup(tmp.path(), &["copilot", "--client", "laptop"]);
+    let text = fs::read_to_string(&skill).unwrap();
+    assert!(text.contains("wait --client laptop"), "{text}");
+
+    // Unedited: a new client name refreshes it.
+    setup(tmp.path(), &["copilot"]);
+    assert!(
+        fs::read_to_string(&skill)
+            .unwrap()
+            .contains("wait --client copilot ")
+    );
+
+    // Edited (marker line removed): never replaced or deleted.
+    let edited: String = fs::read_to_string(&skill)
+        .unwrap()
+        .lines()
+        .filter(|l| !l.starts_with("<!-- Written by hyperwave"))
+        .map(|l| format!("{l}\n"))
+        .collect::<String>()
+        + "my note\n";
+    fs::write(&skill, &edited).unwrap();
+    let out = setup(tmp.path(), &["copilot", "--client", "other"]);
+    assert!(out.contains("skill kept"), "{out}");
+    setup(tmp.path(), &["copilot", "--remove"]);
+    assert_eq!(fs::read_to_string(&skill).unwrap(), edited);
+
+    // --no-skill removes an unedited skill only.
+    fs::remove_file(&skill).unwrap();
+    setup(tmp.path(), &["copilot"]);
+    assert!(skill.is_file());
+    setup(tmp.path(), &["copilot", "--no-skill"]);
+    assert!(!skill.exists());
 }
 
 #[test]

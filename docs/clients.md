@@ -13,14 +13,21 @@ hyperwave setup claude     # Claude Code
 hyperwave setup copilot    # GitHub Copilot CLI
 ```
 
-Each adds the MCP server and the message hooks described below to the agent's own files, keeping everything else
-(the previous file is saved as `<file>.hyperwave.bak`). Run it again at any time; it replaces its own entries.
+Each adds the MCP server, the message hooks described below and the hyperwave skill to the agent's own files,
+keeping everything else (the previous file is saved as `<file>.hyperwave.bak`). Run it again at any time; it
+replaces its own entries.
 
 | Option | Effect |
 | --- | --- |
 | `--client NAME` | Use another client name (default `claude-code` / `copilot`) |
-| `--no-hooks` | Only the MCP server |
+| `--no-hooks` | No hooks |
+| `--no-skill` | No skill |
 | `--remove` | Take hyperwave out of the agent |
+
+The skill (`skills/hyperwave/SKILL.md` in `~/.claude` or `~/.copilot`) teaches the agent when to message you, how
+to ask and wait, how to write for a phone, to confirm risky actions, and how to listen while idle. Setup updates it
+on every run. To keep your own edits, delete its marker line (`<!-- Written by hyperwave setup ... -->`); setup
+then never touches it.
 
 Restart the agent afterwards. The sections below show what gets written, for doing it by hand.
 
@@ -49,7 +56,29 @@ message is delivered once. In `~/.claude/settings.json`:
 }
 ```
 
-### While it is idle: the waker
+### While it is idle: channels
+
+Start Claude Code through hyperwave:
+
+```bash
+hyperwave claude                 # any claude arguments work too: hyperwave claude --resume <id>
+```
+
+This runs `claude --dangerously-load-development-channels server:hyperwave` and tells the hyperwave MCP server to
+push each new message into the session as a [channel](https://code.claude.com/docs/en/channels) event. Claude
+reacts to your message right away, even when it is waiting for you, and answers with the `send` tool. Pushed
+messages are marked read, so the hook does not repeat them.
+
+Good to know:
+
+- Claude Code shows a warning about development channels at every start; accept it. hyperwave is not on the
+  channel allowlist, so this flag is the only way to load it.
+- Channels work in interactive sessions with a claude.ai or Console login. They are off for Bedrock and Vertex,
+  and claude.ai Team and Enterprise admins must allow them (`channelsEnabled`).
+- A plain `claude` start keeps working as before (hooks only): hyperwave only pushes when started this way, so
+  no message is lost to a session that cannot show it.
+
+### Without channels: the waker
 
 Ask the session to run this as a background command:
 
@@ -58,7 +87,9 @@ hyperwave wait --client claude-code --timeout 3000
 ```
 
 Claude Code wakes the session when a background command exits, so your message wakes it within seconds. `wait`
-does not mark messages read, so the session then calls the `read` tool and starts the waker again.
+does not mark messages read, so the session then calls the `read` tool and starts the waker again. The same loop
+works in GitHub Copilot CLI (`--client copilot`), which has no channels. The hyperwave skill teaches this loop, so
+saying "listen for my messages" is enough.
 
 ## GitHub Copilot CLI
 

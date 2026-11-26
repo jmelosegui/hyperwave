@@ -39,6 +39,8 @@ Getting started:
   2. hyperwave service install                                     start the daemon at logon
   3. Send /start to your bot to link your chat
   4. hyperwave setup claude   (or: hyperwave setup copilot)        add hyperwave to your agent
+  5. hyperwave claude                                              start Claude Code so your messages
+                                                                   reach it even while it is idle
 
 Examples:
   hyperwave status                  is everything running and linked?
@@ -54,6 +56,7 @@ Environment:
   HYPERWAVE_PORT              daemon port on 127.0.0.1 (default 8765)
   HYPERWAVE_LOG               log level: error, warn, info (default), debug, trace
   HYPERWAVE_NO_UPDATE_CHECK   set to skip the daily update check
+  HYPERWAVE_CHANNEL           set by `hyperwave claude`: stdio pushes messages as channel events
 
 Docs: https://github.com/jmelosegui/hyperwave";
 
@@ -192,6 +195,31 @@ Example (Claude Code):  claude mcp add --scope user hyperwave -- hyperwave stdio
     Stdio {
         #[command(flatten)]
         client: ClientFlag,
+        /// Push new messages into the session as Claude Code channel events (`hyperwave claude`
+        /// turns this on)
+        #[arg(long, env = crate::stdio::CHANNEL_ENV, value_parser = clap::builder::FalseyValueParser::new())]
+        channel: bool,
+    },
+
+    /// Start Claude Code with your messages pushed into the session as they arrive
+    #[command(after_help = "\
+Runs `claude --dangerously-load-development-channels server:hyperwave` with any extra arguments,
+so an idle session wakes up and answers when you write from your phone. Claude Code shows a
+warning about development channels at start: choose \"I am using this for local development\".
+Run `hyperwave setup claude` first. Messages pushed into the session are marked read.
+
+Examples:
+  hyperwave claude
+  hyperwave claude --resume <session id>
+  hyperwave claude -- --model opus")]
+    Claude {
+        /// Arguments passed on to claude
+        #[arg(
+            trailing_var_arg = true,
+            allow_hyphen_values = true,
+            value_name = "CLAUDE ARGS"
+        )]
+        args: Vec<String>,
     },
 
     /// Run the daemon in the foreground (services and agents start it for you)
@@ -249,19 +277,24 @@ pub enum HookFormat {
 
 #[derive(Debug, Subcommand)]
 pub enum SetupAgent {
-    /// Add hyperwave to Claude Code: the MCP server and the message hooks
+    /// Add hyperwave to Claude Code: the MCP server, the message hooks and the skill
     #[command(
-        after_help = "Writes the MCP server to ~/.claude.json and the PostToolUse and \
-UserPromptSubmit hooks to ~/.claude/settings.json (both in $CLAUDE_CONFIG_DIR when set).
+        after_help = "Writes the MCP server to ~/.claude.json, the PostToolUse and \
+UserPromptSubmit hooks to ~/.claude/settings.json and the hyperwave skill to \
+~/.claude/skills/hyperwave/SKILL.md (all in $CLAUDE_CONFIG_DIR when set).
 Safe to run again; other settings are kept and the old file is saved as <file>.hyperwave.bak.
+To keep your own edits to the skill, delete its marker line; setup then leaves it alone.
 Restart Claude Code afterwards."
     )]
     Claude(AgentArgs),
-    /// Add hyperwave to GitHub Copilot CLI: the MCP server and the message hooks
+    /// Add hyperwave to GitHub Copilot CLI: the MCP server, the message hooks and the skill
     #[command(
-        after_help = "Writes the MCP server to ~/.copilot/mcp-config.json and the postToolUse \
-and userPromptSubmitted hooks to ~/.copilot/settings.json (in $COPILOT_HOME when set).
+        after_help = "Writes the MCP server to ~/.copilot/mcp-config.json, the postToolUse \
+and userPromptSubmitted hooks to ~/.copilot/settings.json and the hyperwave skill to \
+~/.copilot/skills/hyperwave/SKILL.md (in $COPILOT_HOME when set).
 Safe to run again; other settings are kept and the old file is saved as <file>.hyperwave.bak.
+To keep your own edits to the skill, delete its marker line; setup then leaves it alone.
+The skill teaches Copilot to listen for your messages: ask it to \"listen for my messages\".
 Restart Copilot CLI afterwards."
     )]
     Copilot(AgentArgs),
@@ -272,10 +305,13 @@ pub struct AgentArgs {
     /// Client name for read tracking [default: claude-code or copilot]
     #[arg(long)]
     pub client: Option<String>,
-    /// Add only the MCP server, no hooks (removes hyperwave hooks added before)
+    /// Add no hooks (removes hyperwave hooks added before)
     #[arg(long)]
     pub no_hooks: bool,
-    /// Remove hyperwave's MCP server and hooks from the agent
+    /// Add no skill (removes the hyperwave skill added before, unless you edited it)
+    #[arg(long)]
+    pub no_skill: bool,
+    /// Remove hyperwave's MCP server, hooks and skill from the agent
     #[arg(long)]
     pub remove: bool,
 }
@@ -531,10 +567,11 @@ async fn dispatch(command: Commands, paths: &Paths) -> Result<u8> {
             println!("Unlinked {provider}. Send /start to your bot to link again.");
             Ok(0)
         }
-        Commands::Stdio { client } => {
-            stdio::run(paths, client.client).await?;
+        Commands::Stdio { client, channel } => {
+            stdio::run(paths, client.client, channel).await?;
             Ok(0)
         }
+        Commands::Claude { args } => launch_claude(paths, args).await,
         Commands::Daemon { detach } => {
             if detach {
                 if let Ok(d) = DaemonClient::new(paths)
@@ -885,6 +922,7 @@ fn setup_agent(paths: &Paths, cmd: SetupAgent) -> Result<u8> {
     let opts = agents::Options {
         client: client.clone(),
         hooks: !args.no_hooks,
+        skill: !args.no_skill,
         remove: args.remove,
         global: service::global_args(paths),
     };
@@ -905,14 +943,56 @@ fn setup_agent(paths: &Paths, cmd: SetupAgent) -> Result<u8> {
         );
     }
     println!("\nRestart {name} to load hyperwave (client name: {client}).");
-    if agent == agents::Agent::Claude {
-        println!(
-            "To wake an idle session, ask it to run in the background:  \
-             hyperwave wait --client {client} --timeout 3000"
-        );
+    match agent {
+        agents::Agent::Claude => println!(
+            "To have an idle session answer when you write, start Claude Code with:  hyperwave claude"
+        ),
+        agents::Agent::Copilot if !args.no_skill => println!(
+            "To have an idle session answer when you write, ask Copilot to \"listen for my messages\"."
+        ),
+        agents::Agent::Copilot => {}
     }
     println!("Check the daemon and your link with:  hyperwave status");
     Ok(0)
+}
+
+/// `hyperwave claude`: runs Claude Code with hyperwave loaded as a channel.
+async fn launch_claude(paths: &Paths, args: Vec<String>) -> Result<u8> {
+    // Start the daemon here, so a missing token is reported in this terminal and not hidden
+    // inside Claude Code's MCP status.
+    ensure_daemon(paths).await?;
+    let mut full = vec![
+        "--dangerously-load-development-channels".to_string(),
+        format!("server:{}", agents::SERVER),
+    ];
+    full.extend(args);
+    let spawn = |program: &str| {
+        tokio::process::Command::new(program)
+            .args(&full)
+            .env(stdio::CHANNEL_ENV, "1")
+            .spawn()
+    };
+    let mut child = match spawn("claude") {
+        // npm installs a claude.cmd shim on Windows, which is not found without the extension.
+        Err(e) if cfg!(windows) && e.kind() == std::io::ErrorKind::NotFound => spawn("claude.cmd"),
+        r => r,
+    }
+    .map_err(|e| {
+        if e.kind() == std::io::ErrorKind::NotFound {
+            anyhow!("could not find `claude` on your PATH. Install Claude Code first.")
+        } else {
+            anyhow!("could not start claude: {e}")
+        }
+    })?;
+    // Ctrl+C belongs to Claude Code (it interrupts the current turn). Stay alive until it exits,
+    // so the terminal is not handed back while Claude Code still runs in it.
+    let status = loop {
+        tokio::select! {
+            s = child.wait() => break s.context("waiting for claude")?,
+            _ = tokio::signal::ctrl_c() => {}
+        }
+    };
+    Ok(status.code().map_or(1, |c| c.clamp(0, 255) as u8))
 }
 
 fn setup_help() -> String {

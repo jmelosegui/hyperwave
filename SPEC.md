@@ -112,7 +112,8 @@ subcommands, so there is one thing to install and version. Builds for Windows, m
 
 ```
 hyperwave daemon            # the daemon
-hyperwave stdio --client X  # the stdio MCP proxy
+hyperwave stdio --client X  # the stdio MCP proxy (--channel: push messages as Claude Code channel events)
+hyperwave claude [ARGS]     # starts Claude Code with hyperwave loaded as a channel
 hyperwave <cli command>     # status, send, peek, read, wait, history, hook, link, service, setup, update
 ```
 
@@ -183,6 +184,7 @@ Everything comes from environment variables; nothing secret is written to disk.
 | `HYPERWAVE_HOME` | no | Data folder (store, logs, local API key). Default `%LOCALAPPDATA%\hyperwave` on Windows, `~/.local/share/hyperwave` on Linux, `~/Library/Application Support/hyperwave` on macOS. |
 | `HYPERWAVE_LOG` | no | Log level (`info` by default). |
 | `HYPERWAVE_NO_UPDATE_CHECK` | no | Set to turn off the daily update notice. |
+| `HYPERWAVE_CHANNEL` | no | Same as `stdio --channel`. `hyperwave claude` sets it for the `hyperwave stdio` that Claude Code starts. |
 | `HYPERWAVE_TELEGRAM_TOKEN` | for Telegram | The bot token from @BotFather. Enables the Telegram provider. On Windows set it with `setx`; on Linux and macOS put it in `~/.config/hyperwave/env` (mode 600), which the logon service reads. |
 | `HYPERWAVE_TELEGRAM_CHAT_ID` | no | The owner chat id. When missing, the first chat that sends `/start` is linked. |
 | `HYPERWAVE_TELEGRAM_API_BASE` | no | Bot API base URL, for tests. |
@@ -288,8 +290,9 @@ hyperwave link telegram --reset               # unlink so the next /start links 
 hyperwave service install | uninstall         # start the daemon at logon (and now) / stop doing so
 hyperwave service start | stop | status       # control the background daemon
 hyperwave setup [--clients]                   # setup steps for providers and MCP clients
-hyperwave setup claude | copilot [--client NAME] [--no-hooks] [--remove]
-                                              # add (or remove) the MCP server and hooks in the agent's config
+hyperwave setup claude | copilot [--client NAME] [--no-hooks] [--no-skill] [--remove]
+                                              # add (or remove) the MCP server, hooks and skill in the agent's config
+hyperwave claude [CLAUDE ARGS]                # run Claude Code with hyperwave as a channel (see below)
 hyperwave update [--prerelease] [--check] [--force]
 ```
 
@@ -343,10 +346,25 @@ Two parts, both documented in `docs/clients.md` with copy-paste config.
 
    The exact hook output schema must be checked against the current Claude Code hooks documentation when building.
 
-2. **While Claude Code is idle: a waker.** The session runs `hyperwave wait --client claude-code --timeout 3000` as a
+2. **While Claude Code is idle: a channel.** `hyperwave claude [ARGS]` starts the daemon if needed and runs
+   `claude --dangerously-load-development-channels server:hyperwave ARGS` with `HYPERWAVE_CHANNEL=1`, so the
+   `hyperwave stdio` that Claude Code launches runs in channel mode. In channel mode the proxy:
+   - adds `experimental: {"claude/channel": {}}` to the `initialize` result and appends channel instructions;
+   - answers `server/discover` with `-32601`, because Claude Code skips channels on the stateless protocol and falls
+     back to `initialize` when discovery fails;
+   - after `notifications/initialized`, loops on `GET /api/wait` (consuming, up to 20 messages, 300 s) and writes
+     one `notifications/claude/channel` notification per message: `{content: text, meta: {provider, message_id,
+     sent_at}}`. Errors back off from 1 to 30 seconds and restart the daemon when it is gone.
+
+   Channel mode is opt-in because Claude Code silently drops channel events from a server it did not load as a
+   channel; consuming then would lose the message. A dialog warns about development channels at each start.
+   Channels need an interactive session and a first-party login, and a claude.ai Team or Enterprise org must allow
+   them (`channelsEnabled`).
+
+3. **Without channels: a waker.** The session runs `hyperwave wait --client claude-code --timeout 3000` as a
    background command. Claude Code wakes the session when a background command exits, so a message arriving at any
    time wakes it within seconds. The session then reads the message with `read` and starts the waker again. `wait`
-   does not consume, so the message is still there for `read`.
+   does not consume, so the message is still there for `read`. Copilot CLI, which has no channels, uses this.
 
 Other clients use `wait` or poll `read`; `docs/clients.md` shows their MCP config:
 - Claude Code: `claude mcp add --scope user hyperwave -- hyperwave stdio --client claude-code`
@@ -373,6 +391,12 @@ Other clients use `wait` or poll `read`; `docs/clients.md` shows their MCP confi
 - `--client NAME` changes the client name (defaults `claude-code` and `copilot`), `--no-hooks` writes only the MCP
   server (and removes hyperwave hooks), `--remove` removes both, dropping hook groups and events it leaves empty.
 - The output lists each file as `updated` or `unchanged`, then tells the user to restart the agent.
+- The skill: `assets/SKILL.md`, embedded with `include_str!`, is written to `skills/hyperwave/SKILL.md` in the
+  Claude config folder (`~/.claude` or `$CLAUDE_CONFIG_DIR`) or in `$COPILOT_HOME` (`~/.copilot`). The listener
+  command in it is rendered for the client name, `--home`/`--port` and the executable path (bash and PowerShell
+  forms when hyperwave is not on PATH). A marker comment line marks the file as hyperwave's: setup replaces it on
+  every run and `--remove`/`--no-skill` delete it. Without the marker (the owner removed it to keep edits) the
+  file is never replaced or deleted.
 
 ## Owner setup (docs/setup.md and docs/providers/telegram.md)
 
@@ -412,6 +436,8 @@ Core (fake provider):
 - HTTP: requests without the bearer key get 401; a foreign `Host` header gets 403; the server listens on 127.0.0.1 only.
 - The hook command prints nothing and exits 0 when nothing is unread, and prints valid hook JSON when something is.
 - The stdio proxy starts the daemon when it is not running.
+- In channel mode the proxy declines `server/discover`, declares `claude/channel`, and pushes a new owner message
+  as `notifications/claude/channel`, marking it read.
 
 Telegram provider (wiremock):
 - Linking: the first `/start` links and answers; later `/start` from another chat is dropped; `HYPERWAVE_TELEGRAM_CHAT_ID`
@@ -425,8 +451,8 @@ Telegram provider (wiremock):
 
 ## Acceptance
 
-- From the phone, a Telegram message reaches an idle Claude Code session within 5 seconds (waker) and a busy one at
-  its next tool call (hook).
+- From the phone, a Telegram message reaches an idle Claude Code session within 5 seconds (channel or waker) and a
+  busy one at its next tool call (hook).
 - Claude Code and Copilot CLI connected at the same time each receive every message once.
 - Restarting the PC loses no message sent while it was off (Telegram keeps undelivered updates for 24 hours; the
   daemon picks them up at logon).
